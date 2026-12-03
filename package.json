@@ -23,7 +23,7 @@
   },
   "pnpm": {
     "overrides": {
-      "@neon/realtime": "file:vendor/neon-realtime-0.2.2.tgz"
+      "@neon/realtime": "file:vendor/neon-realtime-0.2.2-80f9168a.tgz"
     },
     "patchedDependencies": {
       "@durable-streams/aisdk-transport@0.0.8": "patches/@durable-streams__aisdk-transport@0.0.8.patch"
@@ -36,7 +36,7 @@
     "@durable-streams/client": "0.2.7",
     "@fontsource-variable/inter": "5.3.0",
     "@neon/ai-sdk-provider": "1.7.0",
-    "@neon/durable-streams": "file:vendor/neon-durable-streams-0.0.1.tgz",
+    "@neon/durable-streams": "file:vendor/neon-durable-streams-0.0.1-80f9168a.tgz",
     "@neon/functions": "0.11.0",
     "@tanstack/react-router": "1.170.46",
     "ai": "6.0.339",

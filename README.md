@@ -23,7 +23,7 @@ serve the frontend and API. Haiku runs through **Neon AI Gateway**.
   finishes. Those devices discover the active generation and resume it through the
   same AI SDK transport. Generated text is not duplicated in this notification feed.
 - The Function embeds
-  [`@neon/durable-streams`](https://github.com/neondatabase/neon-pkgs/tree/5b3c3f0b9dea94e73ad9c411fc643c0909039749/packages/durable-streams).
+  [`@neon/durable-streams`](https://github.com/neondatabase/neon-pkgs/tree/80f9168a92e26aad6f637483da2903717d0c17e5/packages/durable-streams).
   Postgres stores the stream index and hot appends; Object Storage holds sealed
   chunks; Neon Realtime carries committed payloads to live readers.
 - Accepted turns are recorded with an idempotency key before acknowledgement.
@@ -130,16 +130,16 @@ and marks reconnects as full replays. It does not implement a separate transport
 
 ## Public demo limits
 
-| Limit | Default |
-| --- | --- |
-| Accepted model calls across the deployment | 200 per UTC day |
-| Concurrent queued/running generations | 3 |
-| Per-chat usage | 20 turns per hour; 30 total |
-| New chats across the deployment | 100 per hour |
-| User message | 6,000 characters |
-| Model output | 2,048 tokens; 90-second request deadline |
-| Generation lease | 3 minutes |
-| Chat retention | 30 days |
+| Limit                                      | Default                                  |
+| ------------------------------------------ | ---------------------------------------- |
+| Accepted model calls across the deployment | 200 per UTC day                          |
+| Concurrent queued/running generations      | 3                                        |
+| Per-chat usage                             | 20 turns per hour; 30 total              |
+| New chats across the deployment            | 100 per hour                             |
+| User message                               | 6,000 characters                         |
+| Model output                               | 2,048 tokens; 90-second request deadline |
+| Generation lease                           | 3 minutes                                |
+| Chat retention                             | 30 days                                  |
 
 `CHAT_MODEL`, `CHAT_DAILY_TURN_LIMIT`, and `CHAT_CONCURRENT_RUN_LIMIT` are configured
 in `neon.ts`. Limits apply across Function instances.

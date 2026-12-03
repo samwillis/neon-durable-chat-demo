@@ -26,7 +26,7 @@ export const objects = createS3ChunkStorage({
 const notifier = createNeonRealtimeNotifier({
   url: required("NEON_REALTIME_URL"),
   secret: required("NEON_REALTIME_SECRET"),
-  database: decodeURIComponent(new URL(databaseUrl()).pathname.slice(1)),
+  db: decodeURIComponent(new URL(databaseUrl()).pathname.slice(1)),
   onError: () => console.error("Realtime connection interrupted"),
 });
 
