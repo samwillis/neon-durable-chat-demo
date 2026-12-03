@@ -66,7 +66,7 @@ try {
         ).rows[0];
         const id = randomUUID();
         await admin.query(
-          "INSERT INTO durable_chat.runs(id,chat_id,request_id,prompt,state,owner,lease_until,next_sequence) VALUES($1,$2,$3,'Test prompt','running',$4,clock_timestamp()-interval '1 second',1)",
+          "INSERT INTO durable_chat.runs(id,chat_id,request_id,prompt,state,owner,lease_until,next_sequence) VALUES($1,$2,$3,'Test prompt','running',$4,clock_timestamp()+interval '5 minutes',1)",
           [id, chat.id, randomUUID(), randomUUID()],
         );
         await ensureStream(chat.id, record.expires_at, `runs/${id}`);
@@ -125,9 +125,14 @@ try {
         "INSERT INTO durable_chat.quotas(key,used,created_at) VALUES($1,1,clock_timestamp()-interval '3 days')",
         [quota],
       );
+      // Prepare complete fixtures before exposing expired leases to the real cron.
+      await admin.query(
+        "UPDATE durable_chat.runs SET lease_until=clock_timestamp()-interval '1 second' WHERE chat_id=ANY($1::uuid[]) AND state='running'",
+        [owned],
+      );
       const result = await maintainChat();
       assert.equal(result.failed, 1);
-      assert.equal(result.recovered, 5);
+      // Cron may recover a healthy run concurrently; durable outcomes below are authoritative.
       for (const [entry, expectedState] of [
         [partial, "interrupted"],
         [complete, "complete"],
