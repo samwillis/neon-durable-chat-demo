@@ -109,6 +109,10 @@ async function handle(request: Request): Promise<Response> {
   }
   if (path === "/api/chats" && request.method === "POST")
     return Response.json(await createChat(), { status: 201 });
+  if (path === "/api/chat/info" && request.method === "GET") {
+    const chat = await authenticateChat(request);
+    return Response.json({ createdAt: chat.created_at.toISOString() });
+  }
   if (path === "/api/chat" && request.method === "GET")
     return Response.json(await inspectChat(await authenticateChat(request)));
   if (path === "/api/messages" && request.method === "POST") {

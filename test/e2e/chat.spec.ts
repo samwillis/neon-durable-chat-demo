@@ -166,6 +166,18 @@ test("refreshes, shares and reconnects one durable conversation", async ({
   await expect(page.locator("[data-message-role=user]")).toHaveCount(2);
   await expect(page.locator("header")).toContainText("Live");
   await expect(recentLinks.first()).toHaveAttribute("href", "/" + newestChat);
+  // Existing browsers cached last-visit timestamps; recover the actual creation order.
+  await page.evaluate(
+    ({ older, newer }) =>
+      localStorage.setItem(
+        "durable-chat:recents:v1",
+        JSON.stringify([
+          { capability: older, title: "Older chat", at: Date.now() + 1000 },
+          { capability: newer, title: "Newer chat", at: Date.now() },
+        ]),
+      ),
+    { older: capability, newer: newestChat.split("/")[2] },
+  );
   await page.reload();
   await expect(page.locator("[data-message-role=user]")).toHaveCount(2);
   await expect(page.locator("header")).toContainText("Live");

@@ -29,7 +29,7 @@ import {
 import { api, useConversation } from "./useConversation";
 import styles from "./App.module.css";
 
-type Recent = { capability: string; title: string; at: number };
+type Recent = { capability: string; title: string; createdAt: number | null };
 const recentKey = "durable-chat:recents:v1";
 const MessageMarkdown = lazy(() => import("./MessageMarkdown"));
 function loadRecents(): Recent[] {
@@ -38,20 +38,36 @@ function loadRecents(): Recent[] {
     return Array.isArray(value)
       ? value
           .filter(
-            (x: Recent) =>
-              typeof x.capability === "string" &&
-              typeof x.title === "string" &&
-              Number.isFinite(x.at),
-          )
-          .sort(
-            (a: Recent, b: Recent) =>
-              b.at - a.at || a.capability.localeCompare(b.capability),
+            (item) =>
+              typeof item?.capability === "string" &&
+              typeof item.title === "string",
           )
           .slice(0, 12)
+          .map((item) => ({
+            capability: item.capability,
+            title: item.title,
+            createdAt:
+              typeof item.createdAt === "number" &&
+              Number.isFinite(item.createdAt)
+                ? item.createdAt
+                : null,
+          }))
       : [];
   } catch {
     return [];
   }
+}
+function saveRecents(recents: Recent[]): Recent[] {
+  try {
+    localStorage.setItem(recentKey, JSON.stringify(recents));
+  } catch {}
+  return recents;
+}
+function byCreation(a: Recent, b: Recent) {
+  return (
+    (b.createdAt ?? 0) - (a.createdAt ?? 0) ||
+    a.capability.localeCompare(b.capability)
+  );
 }
 const prompts = [
   {
@@ -96,6 +112,7 @@ export function App() {
     return null;
   };
   const [recents, setRecents] = useState(loadRecents);
+  const [recentDatesReady, setRecentDatesReady] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [deferred, setDeferred] = useState<{
@@ -166,22 +183,64 @@ export function App() {
     stickToBottom.current = true;
   }, [capability]);
   useEffect(() => {
+    const abort = new AbortController();
+    const unknown = loadRecents().filter((recent) => recent.createdAt === null);
+    void Promise.allSettled(
+      unknown.map(async (recent) => {
+        const metadata = await api<{ createdAt: string }>(
+          "/api/chat/info",
+          recent.capability,
+          undefined,
+          AbortSignal.any([abort.signal, AbortSignal.timeout(10000)]),
+        );
+        const createdAt = Date.parse(metadata.createdAt);
+        if (!Number.isFinite(createdAt))
+          throw new Error("Invalid chat creation date");
+        return { capability: recent.capability, createdAt };
+      }),
+    ).then((results) => {
+      if (abort.signal.aborted) return;
+      const dates = new Map(
+        results.flatMap((result) =>
+          result.status === "fulfilled"
+            ? [[result.value.capability, result.value.createdAt] as const]
+            : [],
+        ),
+      );
+      setRecents((previous) =>
+        saveRecents(
+          previous
+            .map((recent) => ({
+              ...recent,
+              createdAt: dates.get(recent.capability) ?? recent.createdAt,
+            }))
+            .sort(byCreation),
+        ),
+      );
+      setRecentDatesReady(true);
+    });
+    return () => abort.abort();
+  }, []);
+  useEffect(() => {
     if (!capability || !info?.createdAt) return;
     const createdAt = Date.parse(info.createdAt);
     if (!Number.isFinite(createdAt)) return;
     setRecents((previous) => {
-      const next = [
-        { capability, title, at: createdAt },
-        ...previous.filter((r) => r.capability !== capability),
-      ]
-        .sort((a, b) => b.at - a.at || a.capability.localeCompare(b.capability))
-        .slice(0, 12);
-      try {
-        localStorage.setItem(recentKey, JSON.stringify(next));
-      } catch {}
-      return next;
+      const existing = previous.find(
+        (recent) => recent.capability === capability,
+      );
+      const next = existing
+        ? previous.map((recent) =>
+            recent.capability === capability
+              ? { capability, title, createdAt }
+              : recent,
+          )
+        : [...previous, { capability, title, createdAt }];
+      return saveRecents(
+        (recentDatesReady ? next.sort(byCreation) : next).slice(0, 12),
+      );
     });
-  }, [capability, title, info?.createdAt]);
+  }, [capability, title, info?.createdAt, recentDatesReady]);
   useEffect(() => {
     document.title =
       title === "New chat" ? "Durable Chat" : `${title} — Durable Chat`;
