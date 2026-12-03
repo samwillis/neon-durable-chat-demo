@@ -1,0 +1,2 @@
+# Preserve upstream whitespace in dependency patch context.
+patches/*.patch -whitespace

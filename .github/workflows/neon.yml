@@ -1,0 +1,26 @@
+name: Neon integration
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: neon-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  neon:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_TEST_PROJECT_ID: weathered-base-83674772
+      NEON_TEST_PARENT_BRANCH_ID: br-old-mud-bgg1woo9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:neon

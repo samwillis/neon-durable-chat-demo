@@ -1,106 +1,63 @@
 import { describe, it, expect } from "vitest";
 import {
-  applyEvent,
-  emptyConversation,
-  chatEventSchema,
-  submitTurnSchema,
+  modelContext,
+  displayMessages,
+  parseSubmission,
+  type ChatMessage,
 } from "../../shared/chat";
-
-const runId = "2d762c1f-7f24-4bba-b298-6757b862cdf3",
-  at = "2026-12-03T00:00:00Z";
-const start = { type: "turn.started" as const, runId, at, text: "Hello" };
-describe("durable conversation projection", () => {
-  it("creates one user and assistant for a turn", () => {
-    const s = applyEvent(emptyConversation(), start);
-    expect(s.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
-    expect(s.activeRunId).toBe(runId);
+const id = "2d762c1f-7f24-4bba-b298-6757b862cdf3";
+const partial: ChatMessage = {
+  id,
+  role: "assistant",
+  parts: [{ type: "text", text: "Saved partial answer" }],
+  metadata: { runId: id, state: "interrupted", at: "2026-12-03T00:00:00Z" },
+};
+describe("AI SDK conversation boundary", () => {
+  it("includes saved partial answers in the next model request", () => {
+    expect(modelContext([partial])).toEqual([
+      { role: "assistant", content: "Saved partial answer" },
+    ]);
   });
-  it("does not duplicate a replayed start", () => {
-    const s = applyEvent(emptyConversation(), start);
-    expect(applyEvent(s, start)).toBe(s);
-  });
-  it("applies contiguous deltas and ignores duplicate delivery", () => {
-    let s = applyEvent(emptyConversation(), start);
-    const delta = {
-      type: "text.delta" as const,
-      runId,
-      at,
-      seq: 1,
-      text: "Hello 👋",
-    };
-    s = applyEvent(s, delta);
-    expect(applyEvent(s, delta)).toBe(s);
-    s = applyEvent(s, { ...delta, seq: 2, text: " again" });
-    expect(s.messages[1].text).toBe("Hello 👋 again");
-  });
-  it("rejects gaps rather than silently losing output", () => {
-    const s = applyEvent(emptyConversation(), start);
-    expect(() =>
-      applyEvent(s, {
-        type: "text.delta",
-        runId,
-        at,
-        seq: 2,
-        text: "missing predecessor",
-      }),
-    ).toThrow("contiguous");
-  });
-  it("keeps completed output terminal after ambiguous-commit recovery", () => {
-    let s = applyEvent(emptyConversation(), start);
-    s = applyEvent(s, { type: "turn.finished", runId, at, reason: "complete" });
-    expect(s.activeRunId).toBe(null);
-    expect(
-      applyEvent(s, {
-        type: "turn.finished",
-        runId,
-        at,
-        reason: "interrupted",
-      }),
-    ).toBe(s);
-  });
-  it("preserves partial output when a producer is interrupted", () => {
-    let s = applyEvent(emptyConversation(), start);
-    s = applyEvent(s, {
-      type: "text.delta",
-      runId,
-      at,
-      seq: 1,
+  it("preserves interrupted status for display", () => {
+    expect(displayMessages([partial])[0]).toMatchObject({
       text: "Saved partial answer",
+      status: "interrupted",
     });
-    s = applyEvent(s, {
-      type: "turn.finished",
-      runId,
-      at,
-      reason: "interrupted",
-    });
-    expect(s.messages[1].text).toBe("Saved partial answer");
-    expect(s.messages[1].status).toBe("interrupted");
-    expect(s.activeRunId).toBe(null);
   });
-  it("does not accept content without its turn", () => {
-    expect(() =>
-      applyEvent(emptyConversation(), {
-        type: "text.delta",
-        runId,
-        at,
-        seq: 1,
-        text: "orphan",
+  it("bounds context independently of durable history", () => {
+    const messages = Array.from({ length: 30 }, (_, i) => ({
+      ...partial,
+      id: String(i),
+      parts: [{ type: "text" as const, text: "x".repeat(6000) }],
+    }));
+    expect(
+      modelContext(messages).reduce((n, m) => n + m.content.length, 0),
+    ).toBeLessThanOrEqual(30000);
+    expect(messages).toHaveLength(30);
+  });
+  it("uses only the last user message from SDK submissions", () => {
+    expect(
+      parseSubmission({
+        trigger: "submit-message",
+        messages: [
+          { untrusted: "history" },
+          { id, role: "user", parts: [{ type: "text", text: " Hello " }] },
+        ],
       }),
-    ).toThrow("preceding");
+    ).toEqual({ requestId: id, text: "Hello" });
   });
-  it("validates untrusted events and bounded submissions", () => {
-    expect(
-      chatEventSchema.safeParse({ ...start, type: "invented" }).success,
-    ).toBe(false);
-    expect(
-      submitTurnSchema.safeParse({ requestId: runId, text: "  " }).success,
-    ).toBe(false);
-    expect(
-      submitTurnSchema.safeParse({ requestId: runId, text: "a".repeat(6001) })
-        .success,
-    ).toBe(false);
-    expect(
-      submitTurnSchema.parse({ requestId: runId, text: "  Hello  " }).text,
-    ).toBe("Hello");
+  it("rejects assistant submissions and oversized prompts", () => {
+    expect(() =>
+      parseSubmission({ trigger: "submit-message", messages: [partial] }),
+    ).toThrow();
+    expect(() =>
+      parseSubmission({ requestId: id, text: "x".repeat(6001) }),
+    ).toThrow();
+  });
+  it("preserves explicit request ids for idempotent retries", () => {
+    expect(parseSubmission({ requestId: id, text: "  Hello  " })).toEqual({
+      requestId: id,
+      text: "Hello",
+    });
   });
 });

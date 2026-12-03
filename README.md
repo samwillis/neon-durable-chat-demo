@@ -5,92 +5,94 @@
 Shareable chat with Claude Haiku, using Durable Streams on Neon. Conversations
 remain available across page refreshes and devices.
 
-Built with **Vite, React, TanStack Router, Base UI, and CSS Modules**, and hosted
-entirely on **Neon Functions**. Haiku runs through **Neon AI Gateway**. The Function serves both the
-compiled frontend and the API; no separate frontend host is required.
+Built with **Vite, React, TanStack Router, Base UI, and CSS Modules**. Neon Functions
+serve the frontend and API. Haiku runs through **Neon AI Gateway**.
 
 ![Durable Chat interface](docs/preview.png)
 
 ## How it works
 
-- Every chat has an unguessable sharing capability in its URL fragment. It is sent
-  to the API as an authorization header and kept out of ordinary page-request URLs.
-  TanStack Router uses hash history for the home and chat routes, including browser
-  back/forward navigation and shared links.
-- The server embeds [`@neon/durable-streams`](https://github.com/neondatabase/neon-pkgs/tree/5b3c3f0b9dea94e73ad9c411fc643c0909039749/packages/durable-streams), using the same Postgres, Realtime, and Object Storage wiring as the basic Function template.
-  One JSON stream records the whole conversation: user turns, assistant text, and
-  completion or interruption events.
-- The browser uses the official Durable Streams TypeScript client. It replays
-  stored history on refresh and resumes live connections from verified offsets.
-- Accepted turns are recorded in Postgres with a client idempotency key. Generation
-  runs under `waitUntil`, independently of any reader. A minute cron recovers queued
-  work, marks abandoned generations, and maintains sealed history.
-- Postgres stores hot appends; Object Storage holds sealed chunks; Realtime carries
-  committed appends to the Function's live readers.
+- Each chat has an unguessable sharing capability in its URL fragment. TanStack
+  Router keeps it out of page-request URLs. API and stream requests authenticate
+  with an authorization header.
+- The browser uses **Vercel AI SDK `useChat`** with
+  **[`@durable-streams/aisdk-transport`](https://github.com/durable-streams/durable-streams/tree/main/packages/aisdk-transport)**.
+  Each generation has its own Durable Stream containing standard AI SDK UI-message
+  chunks. The transport replays and follows that stream across refreshes and reconnects.
+- A small durable notification stream tells other devices when a turn starts or
+  finishes. Those devices discover the active generation and resume it through the
+  same AI SDK transport. Generated text is not duplicated in this notification feed.
+- The Function embeds
+  [`@neon/durable-streams`](https://github.com/neondatabase/neon-pkgs/tree/5b3c3f0b9dea94e73ad9c411fc643c0909039749/packages/durable-streams).
+  Postgres stores the stream index and hot appends; Object Storage holds sealed
+  chunks; Neon Realtime carries committed payloads to live readers.
+- Accepted turns are recorded with an idempotency key before acknowledgement.
+  Generation runs under `waitUntil`, independently of readers. Durable writes and
+  recovery share a run lock, which fences abandoned workers. The server consumes
+  `toUIMessageStream()` and writes bounded batches under that lock rather than
+  delegating producer ownership to the transport's convenience server writer.
+- Scheduled maintenance recovers abandoned runs and collects expired stream data.
+  Chat metadata and streams use the same absolute expiry. Immutable web assets
+  live in a separate bucket so older pages can still load their hashed files during deployments.
 
 Sharing grants **read and write access** to the conversation. There are no user
-accounts. Treat the link like a password and do not use this public demo for
-sensitive information. Chats expire after 30 days.
+accounts. Treat the link like a password. Do not use this public demo for sensitive
+information. Chats expire after 30 days; physical cleanup happens asynchronously.
 
-Durable output and durable execution have different limits: a reader disconnect
-does not stop a reply. If the generation process dies, committed partial output
-stays readable and the run is marked interrupted after its lease expires. The demo
-does not automatically repeat a model call. You can send another message to continue.
+A reader disconnect does not stop generation. If the generation process dies,
+committed partial output stays readable and the run is marked interrupted after
+its lease expires. The demo does not repeat that model call automatically. Saved
+partial output is included in the context when you send another message.
 
 ## Run your own
 
-Use Node.js 24, pnpm 10.32.1, a Neon project with **Postgres 18**, and gateway credits.
-Choose a Functions region such as `aws-eu-central-1` or `aws-us-east-2`.
+Use Node.js 24, pnpm 10.32.1, a Neon project with **Postgres 18**, and AI Gateway
+credits. Choose a Functions region such as `aws-eu-central-1` or `aws-us-east-2`.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm exec neon login
-```
-
-Create a project in your organization, or use an existing project dedicated to this
-demo. The following creation command prints the project ID without credentials:
-
-```sh
 pnpm exec neon projects create --name durable-chat-demo \
   --org-id <your-org-id> --region-id aws-eu-central-1 --pg-version 18 --no-secrets
 pnpm exec neon link --project-id <project-id> --branch main --no-env-pull -y
 pnpm exec neon realtime enable
 pnpm exec neon buckets create durable-streams --access-level private
+pnpm exec neon buckets create durable-chat-web --access-level private
 pnpm exec neon env pull --service postgres --service realtime \
   --service object-storage --service ai-gateway
-```
-
-Enabling Realtime can restart the branch's computes. The schema and bucket must be
-dedicated to this installation. Do not initialize an unrelated application or
-attempt to adopt a cloned installation with this setup command.
-
-Initialize the database explicitly and deploy:
-
-```sh
 pnpm db:migrate
 pnpm run deploy
 pnpm exec neon functions get chat
 ```
 
-Open the printed Function URL. The gateway and storage credentials are injected by
-Neon. Realtime credentials are forwarded explicitly from `.env.local` by `neon.ts`.
-No service secrets or management API keys are shipped to the browser.
+The schemas and buckets must be dedicated to this installation. Enabling Realtime
+can restart the branch's computes. Initialization is an explicit operator step;
+requests never provision infrastructure or execute DDL.
 
-The unpublished library and matching Realtime build are included as packed
-development dependencies. See [vendor/provenance.json](vendor/provenance.json) for
-their exact source commit and checksums; no sibling checkout is required.
+The deployment command builds the app, uploads and verifies immutable assets, and
+then deploys the Function. Runtime credentials come from Neon; Realtime credentials
+are forwarded explicitly from `.env.local`. No service secrets or management API
+keys are shipped to the browser.
+
+Initialization enables reclamation through the library's administrative recovery
+workflow. This demo supports current-state recovery. Restoring an older database
+after expired objects have been collected requires matching object backups; branch
+cloning alone does not provide those backups.
+
+The library remains unpublished and is included as a packed development dependency.
+See [vendor/provenance.json](vendor/provenance.json) for source identities and checksums.
 
 ## Development
 
-After linking, provisioning, and migrating your development branch, use two terminals:
+After initializing a disposable development branch, use two terminals:
 
 ```sh
 pnpm dev:api
 pnpm dev
 ```
 
-Vite proxies `/api` and `/v1` to the local Function on port 8787. Both processes use
-your linked Neon branch. They do not emulate Postgres, Object Storage, or Realtime.
+Vite proxies `/api` and `/v1` to the Function on port 8787. Both processes use actual
+Neon services. They do not emulate Postgres, Object Storage, or Realtime.
 
 ```sh
 pnpm typecheck
@@ -98,43 +100,48 @@ pnpm test
 pnpm build
 ```
 
-The eight unit tests cover ordered projection, replay deduplication, terminal
-states, interrupted output, and bounded input validation. Browser qualification
-uses an owned disposable Neon branch with the actual deployed Function:
+For full qualification, configure a dedicated test project and an empty parent
+branch, then run:
 
 ```sh
 pnpm exec playwright install chromium
-DEMO_URL=https://<your-disposable-function-url> pnpm test:e2e
+NEON_TEST_PROJECT_ID=<test-project-id> \
+NEON_TEST_PARENT_BRANCH_ID=<empty-parent-id> pnpm test:neon
 ```
 
-It exercises refresh during a generation, sharing between independent browser
-contexts, offline catch-up, idempotent retries, concurrent admission, read-only
-public stream permissions, home-screen submission, browser navigation, invalid
-routes, and mobile layout. Browser artifacts and infrastructure
-ownership records are ignored under `.deployment/` and `test-results/`.
+The runner builds the app, records ownership, creates a disposable branch, enables
+its services, checks the empty schemas, initializes and deploys the Function, runs
+recovery regressions and browser tests, and deletes its branch in `finally`.
+Branches also have a two-hour expiration as a cleanup backstop. Credential files
+and reports stay under ignored `.deployment/`; the linked development environment
+is not overwritten.
+
+Browser tests cover generation, refresh, independent shared readers, offline
+catch-up, retries, concurrent admission, navigation, metadata failure and
+cancellation, retained assets, and mobile layout. Recovery checks use actual Neon
+and exercise expired leases, ambiguous terminal writes, damaged history, expiry,
+and cleanup configuration. CI runs these checks using a project-scoped Neon API
+key; fork PRs receive only the checks that do not need that secret.
+
+The adapter is pinned to `0.0.8` with its supported AI SDK 6 and React SDK 3. A
+[pnpm patch](patches/@durable-streams__aisdk-transport@0.0.8.patch) forwards existing
+headers, custom fetch, and cancellation to durable reads, drains metadata responses,
+and marks reconnects as full replays. It does not implement a separate transport.
 
 ## Public demo limits
 
-| Limit                                      | Default                                  |
-| ------------------------------------------ | ---------------------------------------- |
-| Accepted model calls across the deployment | 200 per UTC day                          |
-| Concurrent queued/running generations      | 3                                        |
-| Per-chat usage                             | 20 turns per hour; 30 total              |
-| New chats across the deployment            | 100 per hour                             |
-| User message                               | 6,000 characters                         |
-| Model output                               | 2,048 tokens; 90-second request deadline |
-| Generation lease                           | 3 minutes                                |
-| Chat retention                             | 30 days                                  |
+| Limit | Default |
+| --- | --- |
+| Accepted model calls across the deployment | 200 per UTC day |
+| Concurrent queued/running generations | 3 |
+| Per-chat usage | 20 turns per hour; 30 total |
+| New chats across the deployment | 100 per hour |
+| User message | 6,000 characters |
+| Model output | 2,048 tokens; 90-second request deadline |
+| Generation lease | 3 minutes |
+| Chat retention | 30 days |
 
-Set `CHAT_DAILY_TURN_LIMIT`, `CHAT_CONCURRENT_RUN_LIMIT`, or `CHAT_MODEL` in
-`.env.local`, then redeploy to change those settings. The first two have hard maxima
-of 2,000 and 10. The limits bound admitted calls; they are not an exact currency
-budget or a capacity claim. Monitor credits in your Neon organization's billing.
+`CHAT_MODEL`, `CHAT_DAILY_TURN_LIMIT`, and `CHAT_CONCURRENT_RUN_LIMIT` are configured
+in `neon.ts`. Limits apply across Function instances.
 
-Physical object collection remains disabled. Expiry removes a conversation from
-serving; it does not promise immediate physical deletion of its immutable objects.
-See the library's recovery and collection contracts before enabling deletion.
-
-## License
-
-Apache-2.0. Copyright 2026 Databricks, Inc.
+Apache-2.0. Copyright Databricks, Inc.

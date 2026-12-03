@@ -1,0 +1,202 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 978f50f00a5e7031769b51d0dd4a0c317a20b09f..6f88aa4ccdcef880d6f999bc06fbc09efd8f5b82 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -78,9 +78,12 @@ function toReadableStream(iterable) {
+ 		}
+ 	});
+ }
+-async function readUiMessageChunksFromDurableStream(streamUrl, abortSignal) {
++async function readUiMessageChunksFromDurableStream(streamUrl, abortSignal, headers, fetchClient) {
++	abortSignal?.throwIfAborted();
+ 	const streamResponse = await (0, __durable_streams_client.stream)({
+ 		url: streamUrl,
++		headers,
++		fetch: fetchClient,
+ 		live: `sse`,
+ 		json: true,
+ 		signal: abortSignal
+@@ -89,6 +92,7 @@ async function readUiMessageChunksFromDurableStream(streamUrl, abortSignal) {
+ }
+ function createDurableChatTransport({ api, reconnectApi, headers, fetchClient }) {
+ 	return {
++		resumeStreamIsReplay: true,
+ 		async sendMessages({ trigger, chatId, messageId, messages, abortSignal, body, headers: requestHeaders }) {
+ 			const response = await (fetchClient ?? fetch)(api, {
+ 				method: `POST`,
+@@ -111,15 +115,16 @@ function createDurableChatTransport({ api, reconnectApi, headers, fetchClient })
+ 				throw new Error(errorText.length > 0 ? errorText : `HTTP error! status: ${response.status} ${response.statusText}`);
+ 			}
+ 			const headerUrl = response.headers.get(`Location`);
+-			if (headerUrl) return readUiMessageChunksFromDurableStream(resolveStreamUrl(headerUrl, response.url, api), abortSignal);
++			if (headerUrl) { await response.arrayBuffer(); return readUiMessageChunksFromDurableStream(resolveStreamUrl(headerUrl, response.url, api), abortSignal, {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)}, fetchClient); }
+ 			const streamUrl = parseBodyStreamUrl(await parseJsonSafely(response));
+ 			if (!streamUrl) throw new Error(`Missing durable stream URL. Expected Location header or JSON body with streamUrl.`);
+-			return readUiMessageChunksFromDurableStream(resolveStreamUrl(streamUrl, response.url, api), abortSignal);
++			return readUiMessageChunksFromDurableStream(resolveStreamUrl(streamUrl, response.url, api), abortSignal, {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)}, fetchClient);
+ 		},
+-		async reconnectToStream({ chatId, body: _body, headers: requestHeaders }) {
++		async reconnectToStream({ chatId, abortSignal, body: _body, headers: requestHeaders }) {
+ 			const endpoint = reconnectApi ?? `${api.replace(/\/$/, ``)}/${chatId}/stream`;
+ 			const response = await (fetchClient ?? fetch)(endpoint, {
+ 				method: `GET`,
++                signal: abortSignal,
+ 				headers: {
+ 					...mergeHeaders(headers),
+ 					...mergeHeaders(requestHeaders)
+@@ -130,9 +135,10 @@ function createDurableChatTransport({ api, reconnectApi, headers, fetchClient })
+ 				const errorText = await response.text();
+ 				throw new Error(errorText.length > 0 ? errorText : `HTTP error! status: ${response.status} ${response.statusText}`);
+ 			}
++			if (response.headers.has(`Location`)) await response.arrayBuffer();
+ 			const streamUrl = response.headers.get(`Location`) ?? parseBodyStreamUrl(await parseJsonSafely(response));
+ 			if (!streamUrl) throw new Error(`Missing durable stream URL. Expected Location header or JSON body with streamUrl.`);
+-			return readUiMessageChunksFromDurableStream(resolveStreamUrl(streamUrl, response.url, endpoint));
++			return readUiMessageChunksFromDurableStream(resolveStreamUrl(streamUrl, response.url, endpoint), abortSignal, {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)}, fetchClient);
+ 		}
+ 	};
+ }
+diff --git a/dist/index.js b/dist/index.js
+index 49e675c8cf208fa11f90204359aebf2b166bee61..796e257179668266d2d5545b1e4ab01284fb445c 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -54,9 +54,12 @@ function toReadableStream(iterable) {
+ 		}
+ 	});
+ }
+-async function readUiMessageChunksFromDurableStream(streamUrl, abortSignal) {
++async function readUiMessageChunksFromDurableStream(streamUrl, abortSignal, headers, fetchClient) {
++	abortSignal?.throwIfAborted();
+ 	const streamResponse = await stream({
+ 		url: streamUrl,
++		headers,
++		fetch: fetchClient,
+ 		live: `sse`,
+ 		json: true,
+ 		signal: abortSignal
+@@ -65,6 +68,7 @@ async function readUiMessageChunksFromDurableStream(streamUrl, abortSignal) {
+ }
+ function createDurableChatTransport({ api, reconnectApi, headers, fetchClient }) {
+ 	return {
++		resumeStreamIsReplay: true,
+ 		async sendMessages({ trigger, chatId, messageId, messages, abortSignal, body, headers: requestHeaders }) {
+ 			const response = await (fetchClient ?? fetch)(api, {
+ 				method: `POST`,
+@@ -87,15 +91,16 @@ function createDurableChatTransport({ api, reconnectApi, headers, fetchClient })
+ 				throw new Error(errorText.length > 0 ? errorText : `HTTP error! status: ${response.status} ${response.statusText}`);
+ 			}
+ 			const headerUrl = response.headers.get(`Location`);
+-			if (headerUrl) return readUiMessageChunksFromDurableStream(resolveStreamUrl(headerUrl, response.url, api), abortSignal);
++			if (headerUrl) { await response.arrayBuffer(); return readUiMessageChunksFromDurableStream(resolveStreamUrl(headerUrl, response.url, api), abortSignal, {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)}, fetchClient); }
+ 			const streamUrl = parseBodyStreamUrl(await parseJsonSafely(response));
+ 			if (!streamUrl) throw new Error(`Missing durable stream URL. Expected Location header or JSON body with streamUrl.`);
+-			return readUiMessageChunksFromDurableStream(resolveStreamUrl(streamUrl, response.url, api), abortSignal);
++			return readUiMessageChunksFromDurableStream(resolveStreamUrl(streamUrl, response.url, api), abortSignal, {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)}, fetchClient);
+ 		},
+-		async reconnectToStream({ chatId, body: _body, headers: requestHeaders }) {
++		async reconnectToStream({ chatId, abortSignal, body: _body, headers: requestHeaders }) {
+ 			const endpoint = reconnectApi ?? `${api.replace(/\/$/, ``)}/${chatId}/stream`;
+ 			const response = await (fetchClient ?? fetch)(endpoint, {
+ 				method: `GET`,
++                signal: abortSignal,
+ 				headers: {
+ 					...mergeHeaders(headers),
+ 					...mergeHeaders(requestHeaders)
+@@ -106,9 +111,10 @@ function createDurableChatTransport({ api, reconnectApi, headers, fetchClient })
+ 				const errorText = await response.text();
+ 				throw new Error(errorText.length > 0 ? errorText : `HTTP error! status: ${response.status} ${response.statusText}`);
+ 			}
++			if (response.headers.has(`Location`)) await response.arrayBuffer();
+ 			const streamUrl = response.headers.get(`Location`) ?? parseBodyStreamUrl(await parseJsonSafely(response));
+ 			if (!streamUrl) throw new Error(`Missing durable stream URL. Expected Location header or JSON body with streamUrl.`);
+-			return readUiMessageChunksFromDurableStream(resolveStreamUrl(streamUrl, response.url, endpoint));
++			return readUiMessageChunksFromDurableStream(resolveStreamUrl(streamUrl, response.url, endpoint), abortSignal, {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)}, fetchClient);
+ 		}
+ 	};
+ }
+diff --git a/src/client.ts b/src/client.ts
+index febebe17c9a58a96461d7912ef8befd34870cb4e..bd3beef9199fafe8cd129dd9bdbe86e65efd503a 100644
+--- a/src/client.ts
++++ b/src/client.ts
+@@ -78,10 +78,15 @@ function toReadableStream<T>(iterable: AsyncIterable<T>): ReadableStream<T> {
+ 
+ async function readUiMessageChunksFromDurableStream(
+   streamUrl: string,
+-  abortSignal?: AbortSignal
++  abortSignal?: AbortSignal,
++  headers?: Record<string, string>,
++  fetchClient?: typeof fetch
+ ): Promise<ReadableStream<UIMessageChunk>> {
++  abortSignal?.throwIfAborted()
+   const streamResponse = await stream<UIMessageChunk>({
+     url: streamUrl,
++    headers,
++    fetch: fetchClient,
+     live: `sse`,
+     json: true,
+     signal: abortSignal,
+@@ -99,6 +104,7 @@ export function createDurableChatTransport<
+   fetchClient,
+ }: DurableChatTransportOptions): ChatTransport<UIMessageT> {
+   return {
++    resumeStreamIsReplay: true,
+     async sendMessages({
+       trigger,
+       chatId,
+@@ -136,10 +142,13 @@ export function createDurableChatTransport<
+ 
+       const headerUrl = response.headers.get(`Location`)
+       if (headerUrl) {
+-        // Prefer Location so the client can attach to the stream immediately.
++        // Drain the finite metadata response before opening the durable read.
++        await response.arrayBuffer()
+         return readUiMessageChunksFromDurableStream(
+           resolveStreamUrl(headerUrl, response.url, api),
+-          abortSignal
++          abortSignal,
++          {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)},
++          fetchClient
+         )
+       }
+ 
+@@ -152,15 +161,18 @@ export function createDurableChatTransport<
+ 
+       return readUiMessageChunksFromDurableStream(
+         resolveStreamUrl(streamUrl, response.url, api),
+-        abortSignal
++        abortSignal,
++        {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)},
++        fetchClient
+       )
+     },
+ 
+-    async reconnectToStream({ chatId, body: _body, headers: requestHeaders }) {
++    async reconnectToStream({ chatId, abortSignal, body: _body, headers: requestHeaders }) {
+       const endpoint =
+         reconnectApi ?? `${api.replace(/\/$/, ``)}/${chatId}/stream`
+       const response = await (fetchClient ?? fetch)(endpoint, {
+         method: `GET`,
++        signal: abortSignal,
+         headers: {
+           ...mergeHeaders(headers),
+           ...mergeHeaders(requestHeaders),
+@@ -179,6 +191,7 @@ export function createDurableChatTransport<
+         )
+       }
+ 
++      if (response.headers.has(`Location`)) await response.arrayBuffer()
+       const streamUrl =
+         response.headers.get(`Location`) ??
+         parseBodyStreamUrl(await parseJsonSafely(response))
+@@ -190,7 +203,10 @@ export function createDurableChatTransport<
+       }
+ 
+       return readUiMessageChunksFromDurableStream(
+-        resolveStreamUrl(streamUrl, response.url, endpoint)
++        resolveStreamUrl(streamUrl, response.url, endpoint),
++        abortSignal,
++        {...mergeHeaders(headers), ...mergeHeaders(requestHeaders)},
++        fetchClient
+       )
+     },
+   }

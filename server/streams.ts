@@ -5,13 +5,8 @@ import { createNeonRealtimeNotifier } from "@neon/durable-streams/neon";
 import { createS3ChunkStorage } from "@neon/durable-streams/s3";
 import { attachDatabasePool, waitUntil } from "@neon/functions";
 import { databaseUrl, required, pool, HttpError } from "./db";
-import {
-  chatEventSchema,
-  applyEvent,
-  emptyConversation,
-  type ChatEvent,
-  type Conversation,
-} from "../shared/chat";
+import { readUIMessageStream, type UIMessageChunk } from "ai";
+import type { ChatMessage } from "../shared/chat";
 
 export const SCHEMA = "durable_streams";
 export const BUCKET = "durable-streams";
@@ -83,7 +78,8 @@ export const streams = createDurableStreams({
     },
     authorize: ({ operation, path, request }) =>
       trusted.has(request) ||
-      (path === "events" && ["read", "head"].includes(operation)),
+      ((path === "events" || /^runs\/[0-9a-f-]{36}$/.test(path)) &&
+        ["read", "head"].includes(operation)),
   },
   // The Function serves both the UI and API. The outer handler checks browser origins.
   onError: (error) =>
@@ -98,8 +94,9 @@ async function internal(
   method: string,
   body?: unknown,
   extra: Record<string, string> = {},
+  path = "events",
 ): Promise<Response> {
-  const request = new Request("https://internal.invalid/v1/stream/events", {
+  const request = new Request(`https://internal.invalid/v1/stream/${path}`, {
     method,
     headers: { "Content-Type": "application/json", ...extra },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -108,52 +105,97 @@ async function internal(
   const response = await streams.fetch(request);
   if (!response.ok) {
     await response.body?.cancel();
-    throw new Error(`Durable stream ${method} failed: ${response.status}`);
+    throw new HttpError(response.status, `Durable stream ${method} failed`);
   }
   return response;
 }
-export async function ensureStream(chatId: string): Promise<void> {
-  const response = await internal(chatId, "PUT", undefined, {
-    "Stream-TTL": "2592000",
-  });
-  await response.body?.cancel();
+export async function ensureStream(
+  chatId: string,
+  expiresAt: Date,
+  path = "events",
+): Promise<void> {
+  try {
+    const response = await internal(
+      chatId,
+      "PUT",
+      undefined,
+      { "Stream-Expires-At": expiresAt.toISOString() },
+      path,
+    );
+    await response.body?.cancel();
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 409) throw error;
+    const response = await internal(chatId, "HEAD", undefined, {}, path);
+    if (
+      response.headers.get("Stream-Closed") !== "true" ||
+      response.headers.get("Stream-Expires-At") !== expiresAt.toISOString() ||
+      response.headers.has("Stream-TTL")
+    )
+      throw error;
+    await response.body?.cancel();
+  }
 }
-export async function appendEvents(
+export async function appendChunks(
   chatId: string,
   producer: string,
   sequence: number,
-  events: ChatEvent[],
+  chunks: unknown[],
+  path = "events",
+  close = false,
 ): Promise<void> {
-  const response = await internal(chatId, "POST", events, {
-    "Producer-Id": producer,
-    "Producer-Epoch": "0",
-    "Producer-Seq": String(sequence),
-  });
+  const response = await internal(
+    chatId,
+    "POST",
+    chunks,
+    {
+      "Producer-Id": producer,
+      "Producer-Epoch": "0",
+      "Producer-Seq": String(sequence),
+      ...(close ? { "Stream-Closed": "true" } : {}),
+    },
+    path,
+  );
   await response.body?.cancel();
   hintMaintenance();
 }
-export async function readConversation(chatId: string): Promise<Conversation> {
-  let state = emptyConversation(),
-    offset = "-1";
+export async function readRunMessage(
+  chatId: string,
+  runId: string,
+): Promise<ChatMessage | null> {
+  const chunks: UIMessageChunk[] = [];
+  let offset = "-1";
   for (let page = 0; page < 32; page++) {
-    const request = new Request(
-      `https://internal.invalid/v1/stream/events?offset=${encodeURIComponent(offset)}`,
+    const response = await internal(
+      chatId,
+      "GET",
+      undefined,
+      {},
+      `runs/${runId}?offset=${encodeURIComponent(offset)}`,
     );
-    trusted.set(request, { tenantId: chatId, subject: "producer" });
-    const response = await streams.fetch(request);
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`History read failed: ${response.status}`);
+    chunks.push(...(await response.json()));
+    if (response.headers.get("Stream-Up-To-Date") === "true") {
+      let message: ChatMessage | null = null;
+      const source = new ReadableStream<UIMessageChunk>({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(chunk);
+          controller.close();
+        },
+      });
+      for await (const updated of readUIMessageStream<ChatMessage>({
+        stream: source,
+        terminateOnError: true,
+      }))
+        message = updated;
+      if (message && message.id !== runId)
+        throw new Error("Generation message identity mismatch");
+      return message;
     }
-    for (const event of await response.json())
-      state = applyEvent(state, chatEventSchema.parse(event));
-    if (response.headers.get("Stream-Up-To-Date") === "true") return state;
     const next = response.headers.get("Stream-Next-Offset");
     if (!next || next === offset)
       throw new Error("History read made no progress");
     offset = next;
   }
-  throw new Error("Chat history exceeded its replay bound");
+  throw new Error("Generation exceeded its replay bound");
 }
 
 let pending: Promise<unknown> | undefined;

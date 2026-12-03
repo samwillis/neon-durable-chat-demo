@@ -1,15 +1,16 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { neon } from "@neon/ai-sdk-provider";
-import { streamText } from "ai";
+import { generateReply } from "./generation";
 import { waitUntil } from "@neon/functions";
 import { pool, transaction, takeQuota, HttpError } from "./db";
 import {
-  appendEvents,
+  appendChunks,
   ensureStream,
-  readConversation,
+  readRunMessage,
   type ChatIdentity,
 } from "./streams";
-import type { ChatEvent } from "../shared/chat";
+import type { UIMessageChunk } from "ai";
+import { modelContext, type ChatMessage, type RunState } from "../shared/chat";
 
 export const MODEL = process.env.CHAT_MODEL ?? "claude-haiku-5-5";
 const limit = (key: string, fallback: number, maximum: number) => {
@@ -21,16 +22,17 @@ const limit = (key: string, fallback: number, maximum: number) => {
 const dailyLimit = limit("CHAT_DAILY_TURN_LIMIT", 200, 2000);
 const concurrencyLimit = limit("CHAT_CONCURRENT_RUN_LIMIT", 3, 10);
 const RUN_LEASE_SECONDS = 180;
-type Run = {
+export type Run = {
   id: string;
   chat_id: string;
   request_id: string;
   prompt: string;
-  state: string;
+  state: RunState;
   owner: string | null;
   lease_until: Date | null;
   next_sequence: number;
   created_at: Date;
+  expires_at: Date;
 };
 
 export async function createChat(): Promise<{
@@ -39,18 +41,19 @@ export async function createChat(): Promise<{
 }> {
   const capability = randomBytes(32).toString("base64url");
   const id = randomUUID();
-  await transaction(async (client) => {
+  const expiresAt = await transaction(async (client) => {
     await takeQuota(
       client,
       `new-chat:${new Date().toISOString().slice(0, 13)}`,
       100,
     );
-    await client.query(
-      "INSERT INTO durable_chat.chats(id,capability_hash) VALUES($1,$2)",
+    const inserted = await client.query<{ expires_at: Date }>(
+      "INSERT INTO durable_chat.chats(id,capability_hash) VALUES($1,$2) RETURNING expires_at",
       [id, createHash("sha256").update(capability).digest("hex")],
     );
+    return inserted.rows[0].expires_at;
   });
-  await ensureStream(id);
+  await ensureStream(id, expiresAt);
   return { capability, id };
 }
 
@@ -118,7 +121,10 @@ export async function enqueueTurn(
     );
     return inserted.rows[0];
   });
-  if (run.state === "queued") startRun(run.id);
+  if (run.state === "queued") {
+    await prepareRun(run);
+    startRun(run.id);
+  }
   return { runId: run.id, state: run.state };
 }
 
@@ -136,10 +142,24 @@ function startRun(id: string): void {
   waitUntil(work);
 }
 
+async function prepareRun(run: Run): Promise<void> {
+  const chat = (
+    await pool.query<{ expires_at: Date }>(
+      "SELECT expires_at FROM durable_chat.chats WHERE id=$1",
+      [run.chat_id],
+    )
+  ).rows[0];
+  if (!chat || chat.expires_at.getTime() <= Date.now())
+    throw new Error("Chat expired");
+  await ensureStream(run.chat_id, chat.expires_at, `runs/${run.id}`);
+  await appendChunks(run.chat_id, `${run.id}:announced`, 0, [
+    { runId: run.id },
+  ]);
+}
 async function publish(
   run: Run,
   owner: string,
-  events: ChatEvent[],
+  chunks: UIMessageChunk[],
   terminal?: "complete" | "error",
 ): Promise<void> {
   await transaction(async (client) => {
@@ -156,13 +176,14 @@ async function publish(
       locked.lease_until.getTime() <= Date.now()
     )
       throw new Error("Generation lease expired");
-    // Holding the app run lock across the independent stream commit fences late writers.
-    // The stream uses a separate bounded pool so these nested operations cannot exhaust one pool.
-    await appendEvents(
+    // The run lock fences both durable writes and recovery. Separate pools avoid nested-pool starvation.
+    await appendChunks(
       run.chat_id,
       terminal ? `${run.id}:terminal` : run.id,
       terminal ? 0 : locked.next_sequence,
-      events,
+      chunks,
+      `runs/${run.id}`,
+      Boolean(terminal),
     );
     if (terminal)
       await client.query(
@@ -176,161 +197,168 @@ async function publish(
       );
   });
 }
-
-async function executeRun(id: string): Promise<void> {
-  const owner = randomUUID();
-  const claimed = await pool.query<Run>(
-    `UPDATE durable_chat.runs SET state='running',owner=$2,lease_until=clock_timestamp()+$3*interval '1 second' WHERE id=$1 AND state='queued' RETURNING *`,
-    [id, owner, RUN_LEASE_SECONDS],
-  );
-  const run = claimed.rows[0];
-  if (!run) return;
-  const started = Date.now();
-  try {
-    const history = await readConversation(run.chat_id);
-    const messages = history.messages
-      .filter((m) => m.status === "complete" && m.text)
-      .slice(-20)
-      .map((m) => ({ role: m.role, content: m.text }));
-    // Bound model context separately from retained durable history.
-    while (
-      messages.length > 1 &&
-      messages.reduce((n, m) => n + m.content.length, 0) > 30_000
-    )
-      messages.shift();
-    await publish(run, owner, [
-      {
-        type: "turn.started",
+async function notifyFinished(run: Run) {
+  await appendChunks(run.chat_id, `${run.id}:finished`, 0, [{ runId: run.id }]);
+}
+async function runMessages(runs: Run[]): Promise<ChatMessage[]> {
+  const messages: ChatMessage[] = [];
+  for (const run of runs) {
+    messages.push({
+      id: run.request_id,
+      role: "user",
+      parts: [{ type: "text", text: run.prompt }],
+      metadata: {
         runId: run.id,
-        text: run.prompt,
-        at: new Date().toISOString(),
-      },
-    ]);
-    let sequence = 0,
-      pending = "",
-      lastFlush = performance.now(),
-      failure: unknown;
-    const result = streamText({
-      model: neon(MODEL),
-      system:
-        "You are a thoughtful, clear assistant. Be useful, warm, and concise. Use Markdown where it helps. You are part of Durable Chat, a demo of resumable shared conversations built on Neon and the open Durable Streams protocol. Never claim that you can execute tools or access live data.",
-      messages: [...messages, { role: "user", content: run.prompt }],
-      maxOutputTokens: 2048,
-      maxRetries: 0,
-      abortSignal: AbortSignal.timeout(90_000),
-      onError: ({ error }) => {
-        failure = error;
+        state: "complete",
+        at: run.created_at.toISOString(),
       },
     });
+    if (run.state === "queued" || run.state === "running") continue;
+    const assistant = await readRunMessage(run.chat_id, run.id);
+    if (!assistant || assistant.metadata?.state !== run.state)
+      throw new Error("Durable generation terminal state mismatch");
+    messages.push(assistant);
+  }
+  return messages;
+}
+async function executeRun(id: string): Promise<void> {
+  const owner = randomUUID();
+  const run = (
+    await pool.query<Run>(
+      "UPDATE durable_chat.runs SET state='running',owner=$2,lease_until=clock_timestamp()+$3*interval '1 second' WHERE id=$1 AND state='queued' RETURNING *",
+      [id, owner, RUN_LEASE_SECONDS],
+    )
+  ).rows[0];
+  if (!run) return;
+  const abort = AbortSignal.timeout(90_000);
+  try {
+    await prepareRun(run);
+    const prior = (
+      await pool.query<Run>(
+        "SELECT * FROM durable_chat.runs WHERE chat_id=$1 AND id<>$2 ORDER BY created_at,id",
+        [run.chat_id, run.id],
+      )
+    ).rows;
+    const messages = modelContext(await runMessages(prior));
+    let pending: UIMessageChunk[] = [],
+      bytes = 0,
+      lastFlush = performance.now();
     const flush = async () => {
-      if (!pending) return;
-      const text = pending;
-      pending = "";
-      await publish(run, owner, [
-        {
-          type: "text.delta",
-          runId: run.id,
-          seq: ++sequence,
-          text,
-          at: new Date().toISOString(),
-        },
-      ]);
+      if (!pending.length) return;
+      const batch = pending;
+      pending = [];
+      bytes = 0;
+      await publish(run, owner, batch);
       lastFlush = performance.now();
     };
-    for await (const delta of result.textStream) {
-      pending += delta;
-      if (performance.now() - lastFlush >= 60 || pending.length >= 256)
+    for await (const chunk of generateReply({
+      model: neon(MODEL),
+      messages: [...messages, { role: "user", content: run.prompt }],
+      runId: run.id,
+      at: run.created_at.toISOString(),
+      signal: abort,
+    })) {
+      if (chunk.type === "finish") {
         await flush();
+        const state = (chunk.messageMetadata as { state: "complete" | "error" })
+          .state;
+        await publish(run, owner, [chunk], state);
+      } else {
+        pending.push(chunk);
+        bytes += JSON.stringify(chunk).length;
+        if (performance.now() - lastFlush >= 60 || bytes >= 2048) await flush();
+      }
     }
-    if (failure) throw failure;
-    await flush();
-    if (sequence === 0) throw new Error("Model returned no text");
-    await publish(
-      run,
-      owner,
-      [
-        {
-          type: "turn.finished",
-          runId: run.id,
-          reason: "complete",
-          at: new Date().toISOString(),
-          durationMs: Date.now() - started,
-        },
-      ],
-      "complete",
-    );
+    await notifyFinished(run);
   } catch (error) {
-    console.error(
-      "Generation interrupted",
-      error instanceof Error ? error.name : "unknown",
-    );
-    // An ambiguous append may have committed. Reconcile durable terminal state first.
+    console.error("Generation interrupted", {
+      runId: run.id,
+      kind: error instanceof Error ? error.name : "unknown",
+      timeout: abort.aborted,
+    });
     try {
       await settleRun(run.id, owner);
     } catch {
-      console.error("Run recovery deferred to scheduled maintenance");
+      console.error("Run recovery deferred", { runId: run.id });
     }
   }
 }
-
 async function settleRun(id: string, owner?: string): Promise<void> {
-  await transaction(async (client) => {
+  const settled = await transaction(async (client) => {
     const run = (
       await client.query<Run>(
-        "SELECT * FROM durable_chat.runs WHERE id=$1 FOR UPDATE",
+        "SELECT r.*,c.expires_at FROM durable_chat.runs r JOIN durable_chat.chats c ON c.id=r.chat_id WHERE r.id=$1 FOR UPDATE OF r",
         [id],
       )
     ).rows[0];
-    if (!run || run.state !== "running") return;
     if (
-      owner
+      !run ||
+      run.state !== "running" ||
+      (owner
         ? run.owner !== owner
-        : !run.lease_until || run.lease_until.getTime() > Date.now()
+        : !run.lease_until || run.lease_until.getTime() > Date.now())
     )
       return;
-    const history = await readConversation(run.chat_id);
-    const assistant = history.messages.find(
-      (m) => m.runId === id && m.role === "assistant",
-    );
-    let state =
-      assistant?.status === "complete"
-        ? "complete"
-        : owner
-          ? "error"
-          : "interrupted";
-    if (!assistant)
-      await appendEvents(run.chat_id, `${id}:recovery-start`, 0, [
-        {
-          type: "turn.started",
-          runId: id,
-          text: run.prompt,
-          at: new Date().toISOString(),
-        },
-      ]);
-    if (state !== "complete")
-      await appendEvents(run.chat_id, `${id}:recovery`, 0, [
-        {
-          type: "turn.finished",
-          runId: id,
-          reason: owner ? "error" : "interrupted",
-          at: new Date().toISOString(),
-        },
-      ]);
+    let state: RunState = owner ? "error" : "interrupted";
+    if (run.expires_at.getTime() > Date.now()) {
+      await ensureStream(run.chat_id, run.expires_at, `runs/${id}`);
+      const assistant = await readRunMessage(run.chat_id, id);
+      const durableState = assistant?.metadata?.state;
+      if (
+        durableState === "complete" ||
+        durableState === "error" ||
+        durableState === "interrupted"
+      )
+        state = durableState;
+      else {
+        const chunks: UIMessageChunk[] = [];
+        if (!assistant) chunks.push({ type: "start", messageId: id });
+        chunks.push({
+          type: "finish",
+          finishReason: "error",
+          messageMetadata: {
+            runId: id,
+            state,
+            at: run.created_at.toISOString(),
+          },
+        });
+        await appendChunks(
+          run.chat_id,
+          `${id}:terminal`,
+          0,
+          chunks,
+          `runs/${id}`,
+          true,
+        );
+      }
+    }
     await client.query(
       "UPDATE durable_chat.runs SET state=$2,owner=NULL,lease_until=NULL,finished_at=clock_timestamp() WHERE id=$1",
       [id, state],
     );
+    return run;
   });
+  if (settled && settled.expires_at.getTime() > Date.now())
+    await notifyFinished(settled);
 }
 
 export async function maintainChat(): Promise<{
   recovered: number;
   queued: number;
+  failed: number;
 }> {
   const expired = await pool.query<{ id: string }>(
     "SELECT id FROM durable_chat.runs WHERE state='running' AND lease_until<clock_timestamp() LIMIT 10",
   );
-  for (const row of expired.rows) await settleRun(row.id);
+  let failed = 0;
+  for (const row of expired.rows) {
+    try {
+      await settleRun(row.id);
+    } catch {
+      failed++;
+      console.error("Run recovery failed", { runId: row.id });
+    }
+  }
   const queued = await pool.query<{ id: string }>(
     "SELECT id FROM durable_chat.runs WHERE state='queued' ORDER BY created_at LIMIT 3",
   );
@@ -341,13 +369,22 @@ export async function maintainChat(): Promise<{
   await pool.query(
     "DELETE FROM durable_chat.chats WHERE expires_at<clock_timestamp()-interval '1 day'",
   );
-  return { recovered: expired.rowCount ?? 0, queued: queued.rowCount ?? 0 };
+  return {
+    recovered: (expired.rowCount ?? 0) - failed,
+    queued: queued.rowCount ?? 0,
+    failed,
+  };
 }
 
 export async function inspectChat(chat: ChatIdentity) {
-  const active = await pool.query(
-    "SELECT id,state FROM durable_chat.runs WHERE chat_id=$1 AND state IN ('queued','running')",
-    [chat.id],
+  const runs = (
+    await pool.query<Run>(
+      "SELECT * FROM durable_chat.runs WHERE chat_id=$1 ORDER BY created_at,id",
+      [chat.id],
+    )
+  ).rows;
+  const active = runs.find(
+    (run) => run.state === "queued" || run.state === "running",
   );
   return {
     id: chat.id,
@@ -355,9 +392,22 @@ export async function inspectChat(chat: ChatIdentity) {
     model: MODEL,
     createdAt: chat.created_at.toISOString(),
     expiresAt: chat.expires_at.toISOString(),
-    activeRun: active.rows[0] ?? null,
+    messages: await runMessages(runs),
+    activeRun: active ? { id: active.id, state: active.state } : null,
   };
 }
+export async function activeStream(chat: ChatIdentity): Promise<string | null> {
+  const run = (
+    await pool.query<Run>(
+      "SELECT * FROM durable_chat.runs WHERE chat_id=$1 AND state IN ('queued','running')",
+      [chat.id],
+    )
+  ).rows[0];
+  if (!run) return null;
+  await prepareRun(run);
+  return `/v1/stream/runs/${run.id}`;
+}
+
 export async function drainRuns(): Promise<void> {
   await Promise.allSettled([...activeWork]);
 }

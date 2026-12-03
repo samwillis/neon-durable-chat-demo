@@ -1,7 +1,8 @@
 import { parseTriggerDelivery } from "@neon/functions/triggers";
-import { submitTurnSchema } from "../shared/chat";
+import { parseSubmission } from "../shared/chat";
 import {
   createChat,
+  activeStream,
   enqueueTurn,
   inspectChat,
   maintainChat,
@@ -10,6 +11,7 @@ import {
 import { pool, HttpError } from "./db";
 import { authenticateChat, streams, closeStreams } from "./streams";
 import embedded from "./web-assets";
+import { storedAsset, closeAssets } from "./assets";
 
 const assets = new Map(
   Object.entries(embedded).map(([path, asset]) => [
@@ -44,7 +46,7 @@ async function readJson(request: Request): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 16_384) {
+      if (size > 32_768) {
         await reader.cancel();
         throw new HttpError(413, "Message is too large.");
       }
@@ -83,12 +85,27 @@ async function handle(request: Request): Promise<Response> {
       parsed.invocation.trigger.name !== "durable-chat-maintenance"
     )
       throw new HttpError(401, "Scheduled delivery required.");
-    const chat = await maintainChat();
-    const storage = await streams.maintain({
-      maxChunks: 64,
-      timeBudgetMs: 40_000,
-    });
-    return Response.json({ chat, storage });
+    const [chat, storage] = await Promise.allSettled([
+      maintainChat(),
+      streams.maintain({ maxChunks: 64, timeBudgetMs: 40_000 }),
+    ]);
+    const failed =
+      chat.status === "rejected" ||
+      storage.status === "rejected" ||
+      (chat.status === "fulfilled" && chat.value.failed > 0);
+    return Response.json(
+      {
+        chat:
+          chat.status === "fulfilled"
+            ? chat.value
+            : { error: "Chat maintenance failed" },
+        storage:
+          storage.status === "fulfilled"
+            ? storage.value
+            : { error: "Storage maintenance failed" },
+      },
+      { status: failed ? 503 : 200 },
+    );
   }
   if (path === "/api/chats" && request.method === "POST")
     return Response.json(await createChat(), { status: 201 });
@@ -96,17 +113,34 @@ async function handle(request: Request): Promise<Response> {
     return Response.json(await inspectChat(await authenticateChat(request)));
   if (path === "/api/messages" && request.method === "POST") {
     const chat = await authenticateChat(request);
-    const parsed = submitTurnSchema.safeParse(await readJson(request));
-    if (!parsed.success)
+    let submission;
+    try {
+      submission = parseSubmission(await readJson(request));
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
       throw new HttpError(
         400,
         "Send a message of 1–6,000 characters and a valid request ID.",
       );
+    }
+    const result = await enqueueTurn(
+      chat,
+      submission.requestId,
+      submission.text,
+    );
+    const streamUrl = `/v1/stream/runs/${result.runId}`;
     return Response.json(
-      await enqueueTurn(chat, parsed.data.requestId, parsed.data.text),
-      { status: 202 },
+      { ...result, streamUrl },
+      { status: 201, headers: { Location: streamUrl } },
     );
   }
+  if (path === "/api/chat/stream" && request.method === "GET") {
+    const streamUrl = await activeStream(await authenticateChat(request));
+    return streamUrl
+      ? Response.json({ streamUrl }, { headers: { Location: streamUrl } })
+      : new Response(null, { status: 204 });
+  }
+
   if (path === "/api/health" && request.method === "GET") {
     await streams.inspectHealth();
     return Response.json({ ready: true });
@@ -131,6 +165,11 @@ async function handle(request: Request): Promise<Response> {
             : "no-store",
         },
       });
+    const stored = await storedAsset(path, request.signal);
+    if (stored)
+      return request.method === "HEAD"
+        ? new Response(null, { headers: stored.headers })
+        : stored;
     if (assets.size === 0)
       return new Response("Durable Chat API. Run pnpm dev for the Vite UI.");
   }
@@ -171,6 +210,7 @@ for (const signal of ["SIGINT", "SIGTERM"])
         drainRuns(),
         new Promise((resolve) => setTimeout(resolve, 3000)),
       ]);
+      closeAssets();
       await closeStreams();
       await pool.end();
     })().catch(() => console.error("Shutdown interrupted"));

@@ -1,104 +1,108 @@
 import { z } from "zod";
+import type { UIMessage } from "ai";
 
-const common = { runId: z.uuid(), at: z.string() };
-export const chatEventSchema = z.discriminatedUnion("type", [
-  z.object({ ...common, type: z.literal("turn.started"), text: z.string() }),
-  z.object({
-    ...common,
-    type: z.literal("text.delta"),
-    text: z.string(),
-    seq: z.number().int().positive(),
-  }),
-  z.object({
-    ...common,
-    type: z.literal("turn.finished"),
-    reason: z.enum(["complete", "error", "interrupted"]),
-    durationMs: z.number().optional(),
-  }),
+export const runStateSchema = z.enum([
+  "queued",
+  "running",
+  "complete",
+  "error",
+  "interrupted",
 ]);
-export type ChatEvent = z.infer<typeof chatEventSchema>;
+export type RunState = z.infer<typeof runStateSchema>;
+export type MessageMetadata = {
+  runId: string;
+  state: RunState;
+  at: string;
+  durationMs?: number;
+};
+export type ChatMessage = UIMessage<MessageMetadata>;
 export type Message = {
   id: string;
   runId: string;
   role: "user" | "assistant";
   text: string;
   status: "complete" | "streaming" | "error" | "interrupted";
-  sequence: number;
   at: string;
   durationMs?: number;
 };
-export type Conversation = {
-  messages: Message[];
-  activeRunId: string | null;
-  eventCount: number;
+export type ChatInfo = {
+  id: string;
+  title: string;
+  model: string;
+  expiresAt: string;
+  messages: ChatMessage[];
+  activeRun: { id: string; state: RunState } | null;
 };
-export const emptyConversation = (): Conversation => ({
-  messages: [],
-  activeRunId: null,
-  eventCount: 0,
-});
-
-export function applyEvent(
-  state: Conversation,
-  event: ChatEvent,
-): Conversation {
-  if (event.type === "turn.started") {
-    if (state.messages.some((m) => m.runId === event.runId)) return state;
-    return {
-      eventCount: state.eventCount + 1,
-      activeRunId: event.runId,
-      messages: [
-        ...state.messages,
-        {
-          id: `${event.runId}:user`,
-          runId: event.runId,
-          role: "user",
-          text: event.text,
-          status: "complete",
-          sequence: 0,
-          at: event.at,
-        },
-        {
-          id: `${event.runId}:assistant`,
-          runId: event.runId,
-          role: "assistant",
-          text: "",
-          status: "streaming",
-          sequence: 0,
-          at: event.at,
-        },
-      ],
-    };
-  }
-  const index = state.messages.findIndex(
-    (m) => m.runId === event.runId && m.role === "assistant",
-  );
-  if (index < 0) throw new Error("Chat event has no preceding turn");
-  const message = state.messages[index];
-  if (message.status !== "streaming") return state;
-  if (event.type === "text.delta" && event.seq <= message.sequence)
-    return state;
-  if (event.type === "text.delta" && event.seq !== message.sequence + 1)
-    throw new Error("Chat event sequence is not contiguous");
-  const updated: Message =
-    event.type === "text.delta"
-      ? { ...message, text: message.text + event.text, sequence: event.seq }
-      : {
-          ...message,
-          status: event.reason === "complete" ? "complete" : event.reason,
-          durationMs: event.durationMs,
-        };
-  return {
-    messages: state.messages.map((m, i) => (i === index ? updated : m)),
-    activeRunId:
-      event.type === "turn.finished" && state.activeRunId === event.runId
-        ? null
-        : state.activeRunId,
-    eventCount: state.eventCount + 1,
-  };
-}
 
 export const submitTurnSchema = z.object({
   requestId: z.uuid(),
   text: z.string().trim().min(1).max(6000),
 });
+const sdkSubmission = z.object({
+  trigger: z.literal("submit-message"),
+  messages: z.array(z.unknown()).min(1).max(61),
+});
+export function parseSubmission(body: unknown) {
+  const direct = submitTurnSchema.safeParse(body);
+  if (direct.success) return direct.data;
+  const parsed = sdkSubmission.parse(body);
+  const message = z
+    .object({
+      id: z.uuid(),
+      role: z.literal("user"),
+      parts: z
+        .array(z.object({ type: z.literal("text"), text: z.string() }))
+        .min(1),
+    })
+    .parse(parsed.messages.at(-1));
+  return submitTurnSchema.parse({
+    requestId: message.id,
+    text: message.parts.map((part) => part.text).join(""),
+  });
+}
+
+export function messageText(message: UIMessage): string {
+  return message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("");
+}
+export function displayMessages(messages: ChatMessage[]): Message[] {
+  return messages
+    .filter((message) => message.role !== "system")
+    .map((message) => ({
+      id: message.id,
+      runId: message.metadata?.runId ?? message.id,
+      role: message.role as "user" | "assistant",
+      text: messageText(message),
+      status:
+        message.role === "user"
+          ? "complete"
+          : message.metadata?.state === "complete"
+            ? "complete"
+            : message.metadata?.state === "error"
+              ? "error"
+              : message.metadata?.state === "interrupted"
+                ? "interrupted"
+                : "streaming",
+      at: message.metadata?.at ?? "",
+      durationMs: message.metadata?.durationMs,
+    }));
+}
+/** Include saved partial answers, so “continue” has the same context as the UI. */
+export function modelContext(messages: ChatMessage[]) {
+  const context = messages
+    .filter((message) => message.role !== "system" && messageText(message))
+    .slice(-20)
+    .map((message) => ({
+      role: message.role as "user" | "assistant",
+      content: messageText(message),
+    }));
+  while (
+    context.length > 1 &&
+    context.reduce((total, message) => total + message.content.length, 0) >
+      30_000
+  )
+    context.shift();
+  return context;
+}

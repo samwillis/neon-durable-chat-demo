@@ -3,7 +3,10 @@ import { defineConfig } from "@neon/config/v1";
 export default defineConfig({
   aiGateway: true,
   preview: { realtime: true },
-  buckets: { "durable-streams": { access: "private" } },
+  buckets: {
+    "durable-streams": { access: "private" },
+    "durable-chat-web": { access: "private" },
+  },
   functions: {
     chat: {
       name: "Durable Chat",

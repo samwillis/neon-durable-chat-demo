@@ -92,8 +92,8 @@ export function App() {
   const [recents, setRecents] = useState(loadRecents);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [pending, setPending] = useState<{
-    runId: string;
+  const [deferred, setDeferred] = useState<{
+    capability: string;
     text: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +106,8 @@ export function App() {
     info,
     connection,
     error: loadError,
+    ready,
+    send: sendToChat,
   } = useConversation(capability);
   const scroller = useRef<HTMLDivElement>(null),
     textarea = useRef<HTMLTextAreaElement>(null),
@@ -117,7 +119,8 @@ export function App() {
   } | null>(null);
   const messages = conversation.messages;
   const pendingVisible =
-    pending && !messages.some((m) => m.runId === pending.runId);
+    messages.at(-1)?.role === "user" &&
+    Boolean(conversation.activeRunId || info?.activeRun);
   const remotePending =
     info?.activeRun &&
     !messages.some(
@@ -149,7 +152,7 @@ export function App() {
     : "";
 
   useEffect(() => {
-    setPending(null);
+    setSending(false);
     setError(null);
     setText("");
     setShareOpen(false);
@@ -187,6 +190,7 @@ export function App() {
     }
   }, [text]);
   const newChat = async () => {
+    const origin = router.state.location.href;
     setCreating(true);
     setError(null);
     try {
@@ -195,6 +199,7 @@ export function App() {
         undefined,
         {},
       );
+      if (router.state.location.href !== origin) return null;
       await navigate({
         to: "/chat/$capability",
         params: { capability: result.capability },
@@ -207,45 +212,52 @@ export function App() {
       setCreating(false);
     }
   };
-  const send = async (event?: FormEvent) => {
-    event?.preventDefault();
-    const prompt = text.trim();
-    if (!prompt || active || creating) return;
+  const performSend = async (prompt: string, token: string) => {
     setSending(true);
     setError(null);
     stickToBottom.current = true;
-    let token = capability;
+    const attempt =
+      submission.current?.token === token && submission.current.text === prompt
+        ? submission.current
+        : { token, text: prompt, requestId: crypto.randomUUID() };
+    submission.current = attempt;
     try {
-      if (!token) {
-        token = await newChat();
-        if (!token) return;
-      }
-      const attempt =
-        submission.current?.token === token &&
-        submission.current.text === prompt
-          ? submission.current
-          : { token, text: prompt, requestId: crypto.randomUUID() };
-      submission.current = attempt;
-      const result = await api<{ runId: string }>("/api/messages", token, {
-        requestId: attempt.requestId,
-        text: prompt,
-      });
-      submission.current = null;
-      if (readCapability() === token) {
-        setPending({ runId: result.runId, text: prompt });
-        setText("");
-      }
-    } catch (e) {
+      await sendToChat(prompt, attempt.requestId);
+      if (submission.current === attempt) submission.current = null;
+    } catch (failure) {
       if (readCapability() === token) {
         setText(prompt);
         setError(
-          e instanceof Error ? e.message : "Could not send your message.",
+          failure instanceof Error
+            ? failure.message
+            : "Could not send your message.",
         );
       }
     } finally {
-      setSending(false);
-      textarea.current?.focus();
+      if (readCapability() === token) {
+        setSending(false);
+        textarea.current?.focus();
+      }
     }
+  };
+  useEffect(() => {
+    if (!deferred || deferred.capability !== capability || !ready) return;
+    const outgoing = deferred;
+    setDeferred(null);
+    setText("");
+    void performSend(outgoing.text, outgoing.capability);
+  }, [deferred, capability, ready]);
+  const send = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const prompt = text.trim();
+    if (!prompt || active || creating || (capability && !ready)) return;
+    if (!capability) {
+      const token = await newChat();
+      if (token) setDeferred({ capability: token, text: prompt });
+      return;
+    }
+    setText("");
+    await performSend(prompt, capability);
   };
   const copy = async () => {
     try {
@@ -331,7 +343,9 @@ export function App() {
                   ? "Live"
                   : connection === "reconnecting"
                     ? "Reconnecting"
-                    : "Connecting"}
+                    : connection === "idle"
+                      ? "Unavailable"
+                      : "Connecting"}
               </span>
             )}
             <Button
@@ -345,6 +359,7 @@ export function App() {
               className={`${styles.iconButton} ${styles.mobileNew}`}
               aria-label="New chat"
               onClick={() => void newChat()}
+              disabled={creating}
             >
               <Plus size={19} />
             </Button>
@@ -466,17 +481,10 @@ export function App() {
                 </article>
               ))}
               {pendingVisible && (
-                <>
-                  <article className={styles.userMessage}>
-                    <div className={styles.messageContent}>
-                      <p>{pending!.text}</p>
-                    </div>
-                  </article>
-                  <div className={styles.pendingReply}>
-                    <LoaderCircle size={15} className={styles.spin} />
-                    Starting…
-                  </div>
-                </>
+                <div className={styles.pendingReply}>
+                  <LoaderCircle size={15} className={styles.spin} />
+                  Starting…
+                </div>
               )}
             </section>
           )}
@@ -547,7 +555,11 @@ export function App() {
                   className={styles.sendButton}
                   type="submit"
                   disabled={
-                    !text.trim() || active || creating || Boolean(loadError)
+                    !text.trim() ||
+                    active ||
+                    creating ||
+                    Boolean(loadError) ||
+                    Boolean(capability && !ready)
                   }
                   aria-label="Send message"
                 >

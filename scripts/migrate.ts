@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { Pool } from "pg";
 import { migrate } from "@neon/durable-streams/migrations";
+import { configureRetention } from "./retention";
 import { createS3ChunkStorage } from "@neon/durable-streams/s3";
 
 for (const key of [
@@ -43,6 +44,7 @@ try {
     await pool.query("ROLLBACK");
     throw error;
   }
+  await configureRetention(pool, objects, process.env.NEON_BRANCH_ID!);
   console.log("Durable Streams and chat schema initialized.");
 } finally {
   objects.close();

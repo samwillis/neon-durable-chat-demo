@@ -42,7 +42,7 @@ test("refreshes, shares and reconnects one durable conversation", async ({
     );
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   const receipt = await accepted;
-  expect(receipt.status()).toBe(202);
+  expect(receipt.status()).toBe(201);
   await expect(page).toHaveURL(/#\/chat\/[A-Za-z0-9_-]{43}$/);
   const chatUrl = page.url(),
     capability = new URL(chatUrl).hash.split("/")[2];
@@ -81,7 +81,7 @@ test("refreshes, shares and reconnects one durable conversation", async ({
     headers: { Authorization: `Bearer ${capability}` },
     data: originalBody,
   });
-  expect(retry.status()).toBe(202);
+  expect(retry.status()).toBe(201);
   expect((await retry.json()).runId).toBe(originalRun.runId);
   const forbidden = await page.request.post("/v1/stream/events", {
     headers: {
@@ -216,4 +216,84 @@ test("mobile layout has accessible controls and no horizontal overflow", async (
     path: ".deployment/qa/landing-mobile.png",
     fullPage: true,
   });
+});
+
+test("retries an initial metadata failure against Neon", async ({
+  page,
+  request,
+}) => {
+  const created = await request.post("/api/chats");
+  expect(created.status()).toBe(201);
+  const { capability } = await created.json();
+  let attempts = 0;
+  await page.route("**/api/chat", async (route) => {
+    attempts++;
+    if (attempts === 1) await route.abort("internetdisconnected");
+    else await route.continue();
+  });
+  await page.goto("/#/chat/" + capability);
+  await expect(page.locator("header")).toContainText("Live");
+  await page.getByRole("textbox", { name: "Your message" }).fill("A draft");
+  await expect(
+    page.getByRole("button", { name: "Send message", exact: true }),
+  ).toBeEnabled();
+  expect(attempts).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("ignores delayed metadata after navigating to another chat", async ({
+  page,
+  request,
+}) => {
+  const a = await (await request.post("/api/chats")).json();
+  const b = await (await request.post("/api/chats")).json();
+  let release: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let seen: () => void;
+  const started = new Promise<void>((resolve) => (seen = resolve));
+  await page.route("**/api/chat", async (route) => {
+    if (route.request().headers().authorization !== `Bearer ${a.capability}`) {
+      await route.continue();
+      return;
+    }
+    seen();
+    await held;
+    await route
+      .fulfill({
+        json: {
+          id: "fixture",
+          title: "Stale chat",
+          model: "fixture",
+          expiresAt: "2027-01-01T00:00:00Z",
+          messages: [],
+          activeRun: { id: "stale", state: "running" },
+        },
+      })
+      .catch(() => {});
+  });
+  await page.goto("/");
+  await page.evaluate((key) => {
+    location.hash = "/chat/" + key;
+  }, a.capability);
+  await started;
+  await page.evaluate((key) => {
+    location.hash = "/chat/" + key;
+  }, b.capability);
+  await expect(page.locator("header")).toContainText("Live");
+  release!();
+  await page.getByRole("textbox", { name: "Your message" }).fill("A draft");
+  await expect(
+    page.getByRole("button", { name: "Send message", exact: true }),
+  ).toBeEnabled();
+  await expect(page.locator("header")).not.toContainText("Stale chat");
+});
+
+test("serves assets retained from an earlier deployment", async ({
+  request,
+}) => {
+  const response = await request.get("/assets/prior-abcdefgh.js");
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toBe("export const prior = true;");
+  expect(response.headers()["cache-control"]).toContain("immutable");
+  expect(response.headers()["content-type"]).toContain("javascript");
 });
