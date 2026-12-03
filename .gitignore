@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.neon-build/
+.deployment/
+.env
+.env.*
+!.env.example
+.neon
+.neon.*
+test-results/
+playwright-report/
+.DS_Store

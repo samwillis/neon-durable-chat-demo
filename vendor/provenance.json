@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/neondatabase/neon-pkgs",
+  "commit": "5b3c3f0b9dea94e73ad9c411fc643c0909039749",
+  "packages": {
+    "neon-durable-streams-0.0.1.tgz": "91b6dc45465f54b47c027c0fa809f1c70660d986f46b303ec6f58f8e856b6e89",
+    "neon-realtime-0.2.2.tgz": "d04a01c82f9aaa8923cab86789ffd6a1706a15c8dc22c0fa3d953365140a61c1"
+  }
+}

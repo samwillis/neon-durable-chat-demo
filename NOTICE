@@ -1,0 +1,11 @@
+Durable Chat
+Copyright 2026 Databricks, Inc.
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+The packed development dependencies in vendor/ include their own license
+notices; their source and checksums are recorded in vendor/provenance.json.
+
+The bundled Inter font is licensed under the SIL Open Font License, Version 1.1.
+Its original notice is included in web/public/inter-license.txt and served with
+this application's static assets.

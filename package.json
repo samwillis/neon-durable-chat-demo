@@ -1,0 +1,61 @@
+{
+  "name": "neon-durable-chat-demo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Shareable, refresh-safe chat using Durable Streams and Claude Haiku on Neon.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.32.1",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "dev:api": "neon dev --source server/index.ts --port 8787",
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "db:migrate": "node --env-file=.env.local --import tsx scripts/migrate.ts",
+    "deploy": "pnpm build && neon deploy --env .env.local"
+  },
+  "pnpm": {
+    "overrides": {
+      "@neon/realtime": "file:vendor/neon-realtime-0.2.2.tgz"
+    }
+  },
+  "dependencies": {
+    "@base-ui/react": "1.9.0",
+    "@durable-streams/client": "0.2.7",
+    "@fontsource-variable/inter": "5.3.0",
+    "@neon/ai-sdk-provider": "1.7.0",
+    "@neon/durable-streams": "file:vendor/neon-durable-streams-0.0.1.tgz",
+    "@neon/functions": "0.11.0",
+    "ai": "7.0.184",
+    "lucide-react": "1.84.0",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@neon/config": "1.14.16",
+    "@neon/env": "2.1.19",
+    "@playwright/test": "1.58.2",
+    "@types/node": "^24.19.4",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.3",
+    "neon": "9.12.4",
+    "prettier": "3.8.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

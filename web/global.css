@@ -1,0 +1,56 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  min-width: 320px;
+  height: 100%;
+  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+}
+body {
+  color: #272e2a;
+  background: #faf9f6;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+a {
+  color: inherit;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #78b19c;
+  outline-offset: 3px;
+}
+::selection {
+  background: #cbe9d8;
+  color: #133d2b;
+}
+button svg,
+a svg {
+  flex-shrink: 0;
+}
+button {
+  color: inherit;
+}
+button[data-disabled] {
+  cursor: not-allowed;
+}
