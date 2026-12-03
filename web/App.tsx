@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Button } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
+import { Link, useMatch, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -31,8 +32,6 @@ import styles from "./App.module.css";
 type Recent = { capability: string; title: string; at: number };
 const recentKey = "durable-chat:recents:v1";
 const MessageMarkdown = lazy(() => import("./MessageMarkdown"));
-const readCapability = () =>
-  /^#\/chat\/([A-Za-z0-9_-]{43})$/.exec(window.location.hash)?.[1] ?? null;
 function loadRecents(): Recent[] {
   try {
     const value = JSON.parse(localStorage.getItem(recentKey) ?? "[]");
@@ -75,7 +74,21 @@ function Brand({ small = false }: { small?: boolean }) {
 }
 
 export function App() {
-  const [capability, setCapability] = useState(readCapability);
+  const router = useRouter();
+  const navigate = useNavigate();
+  const capability =
+    useMatch({
+      from: "/_app/chat/$capability",
+      shouldThrow: false,
+      select: (match) => match.params.capability,
+    }) ?? null;
+  const readCapability = () => {
+    for (const match of router.state.matches) {
+      if (match.routeId === "/_app/chat/$capability")
+        return match.params.capability;
+    }
+    return null;
+  };
   const [recents, setRecents] = useState(loadRecents);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -124,20 +137,25 @@ export function App() {
     (info?.title === "New conversation" ? "New chat" : info?.title) ||
     "New chat";
   const shareUrl = capability
-    ? `${window.location.origin}/#/chat/${capability}`
+    ? new URL(
+        router.history.createHref(
+          router.buildLocation({
+            to: "/chat/$capability",
+            params: { capability },
+          }).href,
+        ),
+        window.location.href,
+      ).href
     : "";
 
   useEffect(() => {
-    const change = () => {
-      setCapability(readCapability());
-      setPending(null);
-      setError(null);
-      setText("");
-      stickToBottom.current = true;
-    };
-    window.addEventListener("hashchange", change);
-    return () => window.removeEventListener("hashchange", change);
-  }, []);
+    setPending(null);
+    setError(null);
+    setText("");
+    setShareOpen(false);
+    setInfoOpen(false);
+    stickToBottom.current = true;
+  }, [capability]);
   useEffect(() => {
     if (!capability) return;
     setRecents((previous) => {
@@ -177,8 +195,10 @@ export function App() {
         undefined,
         {},
       );
-      window.location.hash = `/chat/${result.capability}`;
-      setCapability(result.capability);
+      await navigate({
+        to: "/chat/$capability",
+        params: { capability: result.capability },
+      });
       return result.capability;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not create a chat.");
@@ -241,10 +261,10 @@ export function App() {
   return (
     <div className={styles.app}>
       <aside className={styles.sidebar}>
-        <a className={styles.brand} href="#" aria-label="Durable Chat home">
+        <Link className={styles.brand} to="/" aria-label="Durable Chat home">
           <Brand />
           <span>Durable Chat</span>
-        </a>
+        </Link>
         <Button
           className={styles.newChat}
           onClick={() => void newChat()}
@@ -262,9 +282,10 @@ export function App() {
             <p className={styles.noRecents}>No recent chats.</p>
           ) : (
             recents.map((recent) => (
-              <a
+              <Link
                 key={recent.capability}
-                href={`#/chat/${recent.capability}`}
+                to="/chat/$capability"
+                params={{ capability: recent.capability }}
                 className={`${styles.recent} ${recent.capability === capability ? styles.selected : ""}`}
               >
                 <MessageSquare size={15} />
@@ -272,7 +293,7 @@ export function App() {
                 {recent.capability === capability && (
                   <span className={styles.selectedDot} />
                 )}
-              </a>
+              </Link>
             ))
           )}
         </nav>
@@ -356,9 +377,16 @@ export function App() {
             <section className={styles.welcome}>
               <h1>Start a chat</h1>
               <p className={styles.welcomeText}>
-                Chat with Haiku. Replies are saved, so you can refresh or
-                continue on another device.
+                Built with <strong>Durable Streams</strong> on{" "}
+                <strong>Neon</strong>. Replies are saved as they’re generated,
+                so you can refresh or continue on another device.
               </p>
+              <Button
+                className={styles.learnMore}
+                onClick={() => setInfoOpen(true)}
+              >
+                Learn more
+              </Button>
               <div className={styles.suggestions}>
                 {prompts.map(({ icon: Icon, label, text: prompt }) => (
                   <Button
@@ -645,6 +673,14 @@ export function App() {
               This public demo has usage limits. If a model run fails, its saved
               output remains available.
             </p>
+            <a
+              className={styles.documentationLink}
+              href="https://durablestreams.com/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Durable Streams documentation <ArrowUpRight size={14} />
+            </a>
             <a
               className={styles.primaryButton}
               href="https://github.com/samwillis/neon-durable-chat-demo"

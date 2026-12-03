@@ -12,17 +12,24 @@ test("refreshes, shares and reconnects one durable conversation", async ({
   await expect(
     page.getByRole("heading", { name: "Start a chat" }),
   ).toBeVisible();
+  await expect(page.getByText("Built with", { exact: false })).toContainText(
+    "Durable Streams",
+  );
+  await page.getByRole("button", { name: "Learn more", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "About Durable Chat", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Durable Streams documentation" }),
+  ).toHaveAttribute("href", "https://durablestreams.com/");
+  await page.getByRole("button", { name: "Close about dialog" }).click();
+  await expect(
+    page.getByRole("heading", { name: "About Durable Chat", exact: true }),
+  ).toBeHidden();
   await page.screenshot({
     path: ".deployment/qa/landing-desktop.png",
     fullPage: true,
   });
-  await page
-    .getByRole("button", { name: "New chat", exact: true })
-    .first()
-    .click();
-  await expect(page).toHaveURL(/#\/chat\/[A-Za-z0-9_-]{43}$/);
-  const chatUrl = page.url(),
-    capability = new URL(chatUrl).hash.split("/")[2];
   const accepted = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/messages") &&
@@ -36,6 +43,11 @@ test("refreshes, shares and reconnects one durable conversation", async ({
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   const receipt = await accepted;
   expect(receipt.status()).toBe(202);
+  await expect(page).toHaveURL(/#\/chat\/[A-Za-z0-9_-]{43}$/);
+  const chatUrl = page.url(),
+    capability = new URL(chatUrl).hash.split("/")[2];
+  expect(new URL(chatUrl).pathname).toBe("/");
+  expect(new URL(chatUrl).search).toBe("");
   const originalBody = receipt.request().postDataJSON();
   const originalRun = await receipt.json();
   await expect(page.locator("[data-message-role=assistant]")).toHaveCount(1);
@@ -103,6 +115,22 @@ test("refreshes, shares and reconnects one durable conversation", async ({
   ).toEqual(
     await other.locator("[data-message-role=assistant]").allTextContents(),
   );
+  await page.getByRole("link", { name: "Durable Chat home" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Start a chat", exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(chatUrl);
+  await expect(
+    page.locator("[data-message-role=assistant][data-status=complete]"),
+  ).toHaveCount(2);
+  await page.goForward();
+  await expect(
+    page.getByRole("heading", { name: "Start a chat", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: /Explain how a seed/ }).click();
+  await expect(page).toHaveURL(chatUrl);
+  await expect(page.locator("[data-message-role=user]")).toHaveCount(2);
   await page.screenshot({
     path: ".deployment/qa/chat-desktop.png",
     fullPage: true,
@@ -120,6 +148,16 @@ test("refreshes, shares and reconnects one durable conversation", async ({
     page.getByText("Anyone with this link can read and send messages."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close sharing dialog" }).click();
+  await page
+    .getByRole("button", { name: "New chat", exact: true })
+    .first()
+    .click();
+  await expect(page).not.toHaveURL(chatUrl);
+  await expect(page).toHaveURL(/#\/chat\/[A-Za-z0-9_-]{43}$/);
+  await expect(page.locator("[data-message-role=user]")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(chatUrl);
+  await expect(page.locator("[data-message-role=user]")).toHaveCount(2);
   expect(errors).toEqual([]);
   await second.close();
   await testInfo.attach("source", {
@@ -133,6 +171,29 @@ test("refreshes, shares and reconnects one durable conversation", async ({
     }),
     contentType: "application/json",
   });
+});
+
+test("invalid chat keys and unknown routes show a recoverable not-found page", async ({
+  page,
+}) => {
+  const apiRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") || path.startsWith("/v1/"))
+      apiRequests.push(path);
+  });
+  for (const hash of ["/chat/not-a-valid-chat-key", "/unknown-page"]) {
+    await page.goto("/#" + hash);
+    await expect(
+      page.getByRole("heading", { name: "Page not found", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await page.getByRole("link", { name: "Start a chat", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Start a chat", exact: true }),
+    ).toBeVisible();
+  }
+  expect(apiRequests).toEqual([]);
 });
 
 test("mobile layout has accessible controls and no horizontal overflow", async ({

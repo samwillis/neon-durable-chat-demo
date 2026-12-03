@@ -267,11 +267,55 @@
   margin: 0;
 }
 .welcomeText {
-  max-width: 410px;
+  max-width: 460px;
   font-size: 14px;
   line-height: 1.7;
   color: var(--muted);
   margin: 14px auto 0;
+}
+.welcomeText strong {
+  font-weight: 500;
+  color: var(--text);
+}
+.learnMore {
+  display: inline-flex;
+  margin-top: 10px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.learnMore:hover {
+  background: var(--panel);
+}
+.documentationLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 20px;
+  font-size: 12px;
+  text-underline-offset: 3px;
+}
+.routeNotice {
+  max-width: 420px;
+  margin: 20vh auto;
+  padding: 24px;
+}
+.routeNotice h1 {
+  font-size: 24px;
+}
+.routeNotice p {
+  color: var(--muted);
+  line-height: 1.7;
+}
+.routeNotice a {
+  display: inline-block;
+  margin-top: 8px;
+  text-underline-offset: 3px;
 }
 .suggestions {
   display: grid;

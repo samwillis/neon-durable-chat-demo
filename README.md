@@ -5,8 +5,8 @@
 Shareable chat with Claude Haiku, using Durable Streams on Neon. Conversations
 remain available across page refreshes and devices.
 
-Built with **Vite, React, Base UI, and CSS Modules**, and hosted entirely on **Neon
-Functions**. Haiku runs through **Neon AI Gateway**. The Function serves both the
+Built with **Vite, React, TanStack Router, Base UI, and CSS Modules**, and hosted
+entirely on **Neon Functions**. Haiku runs through **Neon AI Gateway**. The Function serves both the
 compiled frontend and the API; no separate frontend host is required.
 
 ![Durable Chat interface](docs/preview.png)
@@ -15,6 +15,8 @@ compiled frontend and the API; no separate frontend host is required.
 
 - Every chat has an unguessable sharing capability in its URL fragment. It is sent
   to the API as an authorization header and kept out of ordinary page-request URLs.
+  TanStack Router uses hash history for the home and chat routes, including browser
+  back/forward navigation and shared links.
 - The server embeds [`@neon/durable-streams`](https://github.com/neondatabase/neon-pkgs/tree/5b3c3f0b9dea94e73ad9c411fc643c0909039749/packages/durable-streams), using the same Postgres, Realtime, and Object Storage wiring as the basic Function template.
   One JSON stream records the whole conversation: user turns, assistant text, and
   completion or interruption events.
@@ -107,7 +109,8 @@ DEMO_URL=https://<your-disposable-function-url> pnpm test:e2e
 
 It exercises refresh during a generation, sharing between independent browser
 contexts, offline catch-up, idempotent retries, concurrent admission, read-only
-public stream permissions, and mobile layout. Browser artifacts and infrastructure
+public stream permissions, home-screen submission, browser navigation, invalid
+routes, and mobile layout. Browser artifacts and infrastructure
 ownership records are ignored under `.deployment/` and `test-results/`.
 
 ## Public demo limits

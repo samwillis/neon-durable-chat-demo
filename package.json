@@ -31,6 +31,7 @@
     "@neon/ai-sdk-provider": "1.7.0",
     "@neon/durable-streams": "file:vendor/neon-durable-streams-0.0.1.tgz",
     "@neon/functions": "0.11.0",
+    "@tanstack/react-router": "1.170.46",
     "ai": "7.0.184",
     "lucide-react": "1.84.0",
     "pg": "8.23.1",
