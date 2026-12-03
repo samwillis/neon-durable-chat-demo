@@ -10,14 +10,14 @@ test("refreshes, shares and reconnects one durable conversation", async ({
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: /Good conversations/ }),
+    page.getByRole("heading", { name: "Start a chat" }),
   ).toBeVisible();
   await page.screenshot({
     path: ".deployment/qa/landing-desktop.png",
     fullPage: true,
   });
   await page
-    .getByRole("button", { name: "New conversation", exact: true })
+    .getByRole("button", { name: "New chat", exact: true })
     .first()
     .click();
   await expect(page).toHaveURL(/#\/chat\/[A-Za-z0-9_-]{43}$/);
@@ -108,14 +108,16 @@ test("refreshes, shares and reconnects one durable conversation", async ({
     fullPage: true,
   });
   await page.getByRole("button", { name: "Share chat" }).click();
-  await expect(page.getByLabel("YOUR CHAT LINK")).toHaveValue(chatUrl);
+  await expect(page.getByLabel("Chat link", { exact: true })).toHaveValue(
+    chatUrl,
+  );
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("button", { name: "Copy link", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Copied", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("Anyone with this link can read the chat"),
+    page.getByText("Anyone with this link can read and send messages."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close sharing dialog" }).click();
   expect(errors).toEqual([]);

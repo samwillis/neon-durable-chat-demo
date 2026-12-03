@@ -2,9 +2,8 @@
 
 [**Open the live demo →**](https://br-frosty-sunset-bgioxtua-chat.compute.c-9.eu-central-1.aws.neon.tech/)
 
-A conversation that picks up where you left off. Start chatting with Claude Haiku,
-refresh midway through a reply, or open the same link on another device. Everyone
-follows the same saved conversation.
+Shareable chat with Claude Haiku, using Durable Streams on Neon. Conversations
+remain available across page refreshes and devices.
 
 Built with **Vite, React, Base UI, and CSS Modules**, and hosted entirely on **Neon
 Functions**. Haiku runs through **Neon AI Gateway**. The Function serves both the

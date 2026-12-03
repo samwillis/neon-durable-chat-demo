@@ -1,3 +1,13 @@
+:root {
+  color-scheme: light;
+  --canvas: #ffffff;
+  --panel: #f8f8f9;
+  --surface: #f4f4f5;
+  --text: #18181b;
+  --muted: #71717a;
+  --line: #e4e4e7;
+  --accent: #18181b;
+}
 * {
   box-sizing: border-box;
 }
@@ -10,8 +20,8 @@ body,
   font-family: "Inter Variable", Inter, system-ui, sans-serif;
 }
 body {
-  color: #272e2a;
-  background: #faf9f6;
+  color: var(--text);
+  background: var(--canvas);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
@@ -26,8 +36,10 @@ a {
 }
 button {
   cursor: pointer;
+  color: inherit;
 }
-button:disabled {
+button:disabled,
+button[data-disabled] {
   cursor: not-allowed;
 }
 a {
@@ -37,20 +49,14 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid #78b19c;
+  outline: 3px solid #94a3b8;
   outline-offset: 3px;
 }
 ::selection {
-  background: #cbe9d8;
-  color: #133d2b;
+  background: #e4e4e7;
+  color: #18181b;
 }
 button svg,
 a svg {
   flex-shrink: 0;
-}
-button {
-  color: inherit;
-}
-button[data-disabled] {
-  cursor: not-allowed;
 }

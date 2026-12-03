@@ -20,7 +20,9 @@ import {
   MessageSquare,
   Plus,
   RefreshCw,
-  Sparkles,
+  Code2,
+  FileText,
+  ListTodo,
   X,
 } from "lucide-react";
 import { api, useConversation } from "./useConversation";
@@ -48,19 +50,19 @@ function loadRecents(): Recent[] {
 }
 const prompts = [
   {
-    icon: Sparkles,
-    label: "Follow your curiosity",
-    text: "Explain something surprising about how the internet works. Use a simple analogy.",
+    icon: Code2,
+    label: "Explain some code",
+    text: "Help me understand a piece of code. I'll paste it next.",
   },
   {
-    icon: MessageSquare,
-    label: "Find the right words",
-    text: "Help me write a warm, thoughtful thank-you note. Ask me who it is for first.",
+    icon: FileText,
+    label: "Review a draft",
+    text: "Review a draft for clarity and suggest edits. I'll paste it next.",
   },
   {
-    icon: RefreshCw,
-    label: "Make a little plan",
-    text: "Help me plan a weekend project I can actually finish. Ask me about my interests first.",
+    icon: ListTodo,
+    label: "Plan a project",
+    text: "Help me break a project into practical steps. Ask what I'm working on.",
   },
 ];
 
@@ -68,7 +70,6 @@ function Brand({ small = false }: { small?: boolean }) {
   return (
     <span className={styles.brandMark} data-small={small}>
       <MessageSquare size={small ? 18 : 22} strokeWidth={1.8} />
-      <span className={styles.brandDot} />
     </span>
   );
 }
@@ -120,8 +121,8 @@ export function App() {
       .find((m) => m.role === "user")
       ?.text.replace(/\s+/g, " ")
       .slice(0, 52) ||
-    info?.title ||
-    "New conversation";
+    (info?.title === "New conversation" ? "New chat" : info?.title) ||
+    "New chat";
   const shareUrl = capability
     ? `${window.location.origin}/#/chat/${capability}`
     : "";
@@ -152,9 +153,7 @@ export function App() {
   }, [capability, title]);
   useEffect(() => {
     document.title =
-      title === "New conversation"
-        ? "Durable Chat — Pick up where you left off"
-        : `${title} — Durable Chat`;
+      title === "New chat" ? "Durable Chat" : `${title} — Durable Chat`;
   }, [title]);
   useEffect(() => {
     if ((messages.length > 0 || pendingVisible) && stickToBottom.current)
@@ -244,9 +243,7 @@ export function App() {
       <aside className={styles.sidebar}>
         <a className={styles.brand} href="#" aria-label="Durable Chat home">
           <Brand />
-          <span>
-            durable<span className={styles.brandLight}>chat</span>
-          </span>
+          <span>Durable Chat</span>
         </a>
         <Button
           className={styles.newChat}
@@ -254,23 +251,15 @@ export function App() {
           disabled={creating}
         >
           <Plus size={17} />
-          <span>New conversation</span>
-          {creating ? (
-            <LoaderCircle size={15} className={styles.spin} />
-          ) : (
-            <ArrowUpRight size={14} />
-          )}
+          <span>New chat</span>
+          {creating && <LoaderCircle size={15} className={styles.spin} />}
         </Button>
         <div className={styles.recentHeading}>
-          YOUR CONVERSATIONS<span>THIS DEVICE</span>
+          Recent chats<span>This device</span>
         </div>
         <nav className={styles.recents} aria-label="Recent conversations">
           {recents.length === 0 ? (
-            <p className={styles.noRecents}>
-              A good place to start fresh.
-              <br />
-              Your chats will appear here.
-            </p>
+            <p className={styles.noRecents}>No recent chats.</p>
           ) : (
             recents.map((recent) => (
               <a
@@ -287,30 +276,19 @@ export function App() {
             ))
           )}
         </nav>
-        <div className={styles.sidebarNote}>
-          <span className={styles.noteIcon}>
-            <Database size={18} />
-          </span>
-          <strong>A little more permanent.</strong>
-          <p>
-            Close the tab.
-            <br />
-            Keep the conversation.
-          </p>
-        </div>
         <a
           className={styles.sourceLink}
           href="https://github.com/samwillis/neon-durable-chat-demo"
           target="_blank"
           rel="noreferrer"
         >
-          View the source
+          Source code
           <ArrowUpRight size={14} />
         </a>
         <div className={styles.powered}>
-          Built with{" "}
+          Built on{" "}
           <a href="https://neon.com" target="_blank" rel="noreferrer">
-            <span className={styles.neonLogo}>N</span>neon
+            <img src="/neon-logo.svg" alt="Neon" width="70" height="20" />
           </a>
         </div>
       </aside>
@@ -323,7 +301,6 @@ export function App() {
             </span>
             <MessageSquare size={16} className={styles.breadcrumbIcon} />
             <span>{title}</span>
-            <span className={styles.demoTag}>DEMO</span>
           </div>
           <div className={styles.headerActions}>
             {capability && (
@@ -345,13 +322,14 @@ export function App() {
             </Button>
             <Button
               className={`${styles.iconButton} ${styles.mobileNew}`}
-              aria-label="New conversation"
+              aria-label="New chat"
               onClick={() => void newChat()}
             >
               <Plus size={19} />
             </Button>
             <Button
               className={styles.shareButton}
+              aria-label="Share chat"
               disabled={!capability}
               onClick={() => {
                 setCopied(false);
@@ -376,33 +354,11 @@ export function App() {
         >
           {!hasMessages ? (
             <section className={styles.welcome}>
-              <div className={styles.welcomeBadge}>
-                <span />A CONVERSATION WITH CONTINUITY
-              </div>
-              <h1>
-                Good conversations
-                <br />
-                don’t disappear<span>.</span>
-              </h1>
+              <h1>Start a chat</h1>
               <p className={styles.welcomeText}>
-                Refresh the page. Switch devices.
-                <br />
-                Pick up right where you left off.
+                Chat with Haiku. Replies are saved, so you can refresh or
+                continue on another device.
               </p>
-              <div className={styles.features}>
-                <span>
-                  <Database size={14} />
-                  Saved as you go
-                </span>
-                <span>
-                  <RefreshCw size={14} />
-                  Refresh-safe
-                </span>
-                <span>
-                  <Link2 size={14} />
-                  Yours to share
-                </span>
-              </div>
               <div className={styles.suggestions}>
                 {prompts.map(({ icon: Icon, label, text: prompt }) => (
                   <Button
@@ -413,9 +369,8 @@ export function App() {
                       textarea.current?.focus();
                     }}
                   >
-                    <Icon size={19} />
+                    <Icon size={17} />
                     <span>{label}</span>
-                    <ArrowUpRight size={15} />
                   </Button>
                 ))}
               </div>
@@ -426,11 +381,6 @@ export function App() {
               aria-label="Conversation"
               aria-busy={active}
             >
-              <div className={styles.threadStart}>
-                <span />
-                SAVED CONVERSATION
-                <span />
-              </div>
               {messages.map((message) => (
                 <article
                   key={message.id}
@@ -444,14 +394,12 @@ export function App() {
                 >
                   {message.role === "assistant" && (
                     <div className={styles.assistantAvatar}>
-                      <Sparkles size={19} />
+                      <MessageSquare size={17} />
                     </div>
                   )}
                   <div className={styles.messageContent}>
                     {message.role === "assistant" && (
-                      <div className={styles.messageLabel}>
-                        Haiku<span>ON NEON</span>
-                      </div>
+                      <div className={styles.messageLabel}>Haiku</div>
                     )}
                     {message.text ? (
                       <div className={styles.prose}>
@@ -464,7 +412,7 @@ export function App() {
                         <span />
                         <span />
                         <span />
-                        <em>Thinking it through</em>
+                        <em>Thinking…</em>
                       </div>
                     ) : null}
                     {message.status === "streaming" && message.text && (
@@ -498,7 +446,7 @@ export function App() {
                   </article>
                   <div className={styles.pendingReply}>
                     <LoaderCircle size={15} className={styles.spin} />
-                    Starting your reply…
+                    Starting…
                   </div>
                 </>
               )}
@@ -522,7 +470,7 @@ export function App() {
             </div>
           )}
           <form
-            className={`${styles.composer} ${active ? styles.composerBusy : ""}`}
+            className={styles.composer}
             onSubmit={(event) => void send(event)}
           >
             <label className={styles.srOnly} htmlFor="message">
@@ -535,9 +483,7 @@ export function App() {
               maxLength={6000}
               rows={2}
               placeholder={
-                active
-                  ? "Your conversation is being saved as Haiku writes…"
-                  : "What’s on your mind?"
+                active ? "Write your next message…" : "Message Haiku…"
               }
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
@@ -554,7 +500,7 @@ export function App() {
             <div className={styles.composerBottom}>
               <span className={styles.model}>
                 <span className={styles.modelIcon}>
-                  <Sparkles size={12} />
+                  <MessageSquare size={14} />
                 </span>
                 Claude Haiku 5.5
               </span>
@@ -587,14 +533,8 @@ export function App() {
             </div>
           </form>
           <div className={styles.composerFoot}>
-            <span>
-              <span className={styles.savedDot} />
-              Every message has a place to come back to.
-            </span>
-            <Button onClick={() => setInfoOpen(true)}>
-              How it works
-              <ArrowUpRight size={11} />
-            </Button>
+            <span>Chats are saved for 30 days.</span>
+            <Button onClick={() => setInfoOpen(true)}>About</Button>
           </div>
         </div>
       </main>
@@ -613,14 +553,13 @@ export function App() {
               <Link2 size={25} />
             </div>
             <Dialog.Title className={styles.dialogTitle}>
-              Keep the conversation going.
+              Share chat
             </Dialog.Title>
             <Dialog.Description className={styles.dialogDescription}>
-              Open this link on another device, or share it with someone. You’ll
-              see the same conversation, live.
+              Open this link on another device or share it with someone.
             </Dialog.Description>
             <label className={styles.linkLabel} htmlFor="share-url">
-              YOUR CHAT LINK
+              Chat link
             </label>
             <div className={styles.copyField}>
               <input
@@ -634,8 +573,8 @@ export function App() {
               </Button>
             </div>
             <p className={styles.shareNotice}>
-              Anyone with this link can read the chat and send messages. Share
-              it thoughtfully. Chats are kept for 30 days.
+              Anyone with this link can read and send messages. Chats expire
+              after 30 days.
             </p>
             <Button
               className={styles.primaryButton}
@@ -671,34 +610,30 @@ export function App() {
               <Database size={25} />
             </div>
             <Dialog.Title className={styles.dialogTitle}>
-              A chat with a memory
-              <br />
-              for the conversation.
+              About Durable Chat
             </Dialog.Title>
             <Dialog.Description className={styles.dialogDescription}>
-              Ordinary streaming ends with the connection. Durable Chat saves
-              output before delivering it, so you can reconnect to the same
-              conversation.
+              A chat demo built with Durable Streams and Neon.
             </Dialog.Description>
             <ul className={styles.aboutList}>
               <li>
                 <RefreshCw size={18} />
                 <div>
-                  <strong>Go ahead. Refresh.</strong>
-                  <p>Your reply keeps going while you reconnect.</p>
+                  <strong>Saved replies</strong>
+                  <p>Refresh or reconnect to read saved output.</p>
                 </div>
               </li>
               <li>
                 <Link2 size={18} />
                 <div>
-                  <strong>One link. Any device.</strong>
-                  <p>Every reader follows the same durable history.</p>
+                  <strong>Shared chats</strong>
+                  <p>The same link opens the same chat on any device.</p>
                 </div>
               </li>
               <li>
                 <Database size={18} />
                 <div>
-                  <strong>Built entirely on Neon.</strong>
+                  <strong>Neon backend</strong>
                   <p>
                     Functions, Postgres, Realtime, Object Storage, and Haiku
                     through AI Gateway.
@@ -707,9 +642,8 @@ export function App() {
               </li>
             </ul>
             <p className={styles.shareNotice}>
-              This is a public demo with usage limits. Anyone with a chat link
-              can participate. Output survives connection loss; an interrupted
-              model process is marked so you can continue explicitly.
+              This public demo has usage limits. If a model run fails, its saved
+              output remains available.
             </p>
             <a
               className={styles.primaryButton}
@@ -717,7 +651,7 @@ export function App() {
               target="_blank"
               rel="noreferrer"
             >
-              Explore the source
+              View source
               <ArrowUpRight size={16} />
             </a>
           </Dialog.Popup>
