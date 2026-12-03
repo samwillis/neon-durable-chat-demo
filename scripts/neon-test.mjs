@@ -13,6 +13,7 @@ if (!project || !parent)
 const name = `ds-chat-ci-${randomUUID()}`;
 const directory = resolve(`.deployment/${name}`),
   envFile = `${directory}/.env`;
+await mkdir(".deployment", { recursive: true });
 await mkdir(directory, { recursive: false });
 const state = { project, parent, name };
 const save = () =>
