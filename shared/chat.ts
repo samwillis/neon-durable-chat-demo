@@ -29,6 +29,7 @@ export type ChatInfo = {
   id: string;
   title: string;
   model: string;
+  createdAt: string;
   expiresAt: string;
   messages: ChatMessage[];
   activeRun: { id: string; state: RunState } | null;

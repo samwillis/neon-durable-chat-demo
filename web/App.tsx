@@ -39,7 +39,13 @@ function loadRecents(): Recent[] {
       ? value
           .filter(
             (x: Recent) =>
-              typeof x.capability === "string" && typeof x.title === "string",
+              typeof x.capability === "string" &&
+              typeof x.title === "string" &&
+              Number.isFinite(x.at),
+          )
+          .sort(
+            (a: Recent, b: Recent) =>
+              b.at - a.at || a.capability.localeCompare(b.capability),
           )
           .slice(0, 12)
       : [];
@@ -160,18 +166,22 @@ export function App() {
     stickToBottom.current = true;
   }, [capability]);
   useEffect(() => {
-    if (!capability) return;
+    if (!capability || !info?.createdAt) return;
+    const createdAt = Date.parse(info.createdAt);
+    if (!Number.isFinite(createdAt)) return;
     setRecents((previous) => {
       const next = [
-        { capability, title, at: Date.now() },
+        { capability, title, at: createdAt },
         ...previous.filter((r) => r.capability !== capability),
-      ].slice(0, 12);
+      ]
+        .sort((a, b) => b.at - a.at || a.capability.localeCompare(b.capability))
+        .slice(0, 12);
       try {
         localStorage.setItem(recentKey, JSON.stringify(next));
       } catch {}
       return next;
     });
-  }, [capability, title]);
+  }, [capability, title, info?.createdAt]);
   useEffect(() => {
     document.title =
       title === "New chat" ? "Durable Chat" : `${title} — Durable Chat`;

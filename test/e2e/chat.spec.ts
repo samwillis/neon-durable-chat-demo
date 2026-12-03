@@ -155,9 +155,21 @@ test("refreshes, shares and reconnects one durable conversation", async ({
   await expect(page).not.toHaveURL(chatUrl);
   await expect(page).toHaveURL(/#\/chat\/[A-Za-z0-9_-]{43}$/);
   await expect(page.locator("[data-message-role=user]")).toHaveCount(0);
+  const recentLinks = page
+    .getByRole("navigation", { name: "Recent conversations" })
+    .getByRole("link");
+  await expect(recentLinks).toHaveCount(2);
+  const newestChat = new URL(page.url()).hash;
+  await expect(recentLinks.first()).toHaveAttribute("href", "/" + newestChat);
   await page.goBack();
   await expect(page).toHaveURL(chatUrl);
   await expect(page.locator("[data-message-role=user]")).toHaveCount(2);
+  await expect(page.locator("header")).toContainText("Live");
+  await expect(recentLinks.first()).toHaveAttribute("href", "/" + newestChat);
+  await page.reload();
+  await expect(page.locator("[data-message-role=user]")).toHaveCount(2);
+  await expect(page.locator("header")).toContainText("Live");
+  await expect(recentLinks.first()).toHaveAttribute("href", "/" + newestChat);
   expect(errors).toEqual([]);
   await second.close();
   await testInfo.attach("source", {
