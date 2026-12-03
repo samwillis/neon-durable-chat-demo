@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, chmod, rm } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -25,13 +26,19 @@ function run(command, args, label, env = {}) {
     env: { ...process.env, ...env },
     maxBuffer: 16 * 1024 * 1024,
   });
-  writeFile(`${directory}/${label}.log`, result.stdout + result.stderr).catch(
-    () => {},
-  );
-  if (result.status !== 0)
+  writeFileSync(`${directory}/${label}.log`, result.stdout + result.stderr, {
+    mode: 0o600,
+  });
+  if (result.status !== 0) {
+    const diagnostic = (result.stdout + result.stderr)
+      .replace(/Bearer [A-Za-z0-9_.-]+/g, "Bearer [redacted]")
+      .replace(/chat\/[A-Za-z0-9_-]{43}/g, "chat/[redacted]")
+      .replace(/postgres(?:ql)?:\/\/[^\s]+/g, "[database URL redacted]");
+    console.error(diagnostic.slice(-12000));
     throw new Error(
       `${label} failed; inspect ignored ${directory}/${label}.log`,
     );
+  }
   return result.stdout;
 }
 const neon = (args, label) => run("pnpm", ["exec", "neon", ...args], label);
