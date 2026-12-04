@@ -4,9 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  '@neon/realtime': file:vendor/neon-realtime-0.2.2-80f9168a.tgz
-
 patchedDependencies:
   '@durable-streams/aisdk-transport@0.0.8':
     hash: 8a5b59ba474771ecb1e63bfea37d70eb8ab4299cff6fdd3b1dd39a0178e1d91a
@@ -35,8 +32,8 @@ importers:
         specifier: 1.7.0
         version: 1.7.0(ai@6.0.339(zod@4.6.7))(zod@4.6.7)
       '@neon/durable-streams':
-        specifier: file:vendor/neon-durable-streams-0.0.1-80f9168a.tgz
-        version: file:vendor/neon-durable-streams-0.0.1-80f9168a.tgz(pg@8.23.1)
+        specifier: 0.0.1
+        version: 0.0.1(pg@8.23.1)
       '@neon/functions':
         specifier: 0.11.0
         version: 0.11.0(hono@4.13.23)
@@ -753,9 +750,8 @@ packages:
     resolution: {integrity: sha512-nn8PGZugbTDG+hA7d/PeNSh1J3kBIkJeqsyKpUAGie9wrWsx8bCxxnW1d87/YvNtiKft22M5DRVJ4U7dY6ZxAA==}
     engines: {node: '>=20.19.0'}
 
-  '@neon/durable-streams@file:vendor/neon-durable-streams-0.0.1-80f9168a.tgz':
-    resolution: {integrity: sha512-GxXYd7dae+ZT3OFhXcVf8rr4yPIGraTLnRBjPXa3DAE/DfLC7i7Wu50pyGNh4XjL8WDOf52lFFcxgzcpND6w8Q==, tarball: file:vendor/neon-durable-streams-0.0.1-80f9168a.tgz}
-    version: 0.0.1
+  '@neon/durable-streams@0.0.1':
+    resolution: {integrity: sha512-EYaU6r1IaconSmV8KjA+tvCGU3HdFWuewksW3R/ojaQPDYOGC70OrHdWMPKK6Q/qpvQQMAY828KfesSHepc0Pg==}
     engines: {node: '>=20.19.0'}
     peerDependencies:
       pg: ^8.16.3
@@ -774,9 +770,8 @@ packages:
       hono:
         optional: true
 
-  '@neon/realtime@file:vendor/neon-realtime-0.2.2-80f9168a.tgz':
-    resolution: {integrity: sha512-e+kQBPRHHuS7yw41e/6MLQQTXxqIvcTIJHNLwB85cwcbcj2pak2sPH+KlF1gcngMIfFYbgwOCsYEQU5fx+3+Dw==, tarball: file:vendor/neon-realtime-0.2.2-80f9168a.tgz}
-    version: 0.2.2
+  '@neon/realtime@0.2.2':
+    resolution: {integrity: sha512-aKVWSpckuS3WZPrkYZEOUK1N85+dDZvq7oxsIrYGTcVfQSlFKcKAybUHCadAyz0Y/LI3YyKZFhUPf1l3kNsN+g==}
     engines: {node: '>=20.19.0'}
     peerDependencies:
       ws: ^8.21.2
@@ -2855,10 +2850,10 @@ snapshots:
       jiti: 2.7.0
       zod: 4.6.7
 
-  '@neon/durable-streams@file:vendor/neon-durable-streams-0.0.1-80f9168a.tgz(pg@8.23.1)':
+  '@neon/durable-streams@0.0.1(pg@8.23.1)':
     dependencies:
       '@aws-sdk/client-s3': 3.1169.0
-      '@neon/realtime': file:vendor/neon-realtime-0.2.2-80f9168a.tgz(ws@8.23.1)
+      '@neon/realtime': 0.2.2(ws@8.23.1)
       ipaddr.js: 2.5.0
       pg: 8.23.1
       ws: 8.23.1
@@ -2878,7 +2873,7 @@ snapshots:
     optionalDependencies:
       hono: 4.13.23
 
-  '@neon/realtime@file:vendor/neon-realtime-0.2.2-80f9168a.tgz(ws@8.23.1)':
+  '@neon/realtime@0.2.2(ws@8.23.1)':
     dependencies:
       base64-js: 1.5.1
       postgres-array: 3.0.4
@@ -3964,7 +3959,7 @@ snapshots:
       '@hono/node-server': 2.0.4(hono@4.13.23)
       '@neon/config': 1.14.16
       '@neon/config-runtime': 1.14.7
-      '@neon/realtime': file:vendor/neon-realtime-0.2.2-80f9168a.tgz(ws@8.23.1)
+      '@neon/realtime': 0.2.2(ws@8.23.1)
       '@neon/sdk': 7.20.0
       '@segment/analytics-node': 1.3.0
       add-mcp: 2.6.0

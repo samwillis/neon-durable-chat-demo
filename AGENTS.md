@@ -14,7 +14,7 @@ build, initialization, deployment, and actual-Neon qualification commands.
 Vite assets are bundled into the Function and uploaded to a separate private
 `durable-chat-web` bucket before deployment. Keep prior hashed assets available
 for rolling deployments; no separate frontend host is required.
-`vendor/` temporarily holds provenance-recorded packages until the library is published.
+Use the published `@neon/durable-streams` package; keep its exact version in the lockfile.
 `web/router.tsx` owns typed home/chat routes. Keep hash history: chat capabilities
 must stay in the URL fragment, never a page-request path or search parameter.
 

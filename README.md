@@ -23,7 +23,7 @@ serve the frontend and API. Haiku runs through **Neon AI Gateway**.
   finishes. Those devices discover the active generation and resume it through the
   same AI SDK transport. Generated text is not duplicated in this notification feed.
 - The Function embeds
-  [`@neon/durable-streams`](https://github.com/neondatabase/neon-pkgs/tree/80f9168a92e26aad6f637483da2903717d0c17e5/packages/durable-streams).
+  [`@neon/durable-streams`](https://www.npmjs.com/package/@neon/durable-streams).
   Postgres stores the stream index and hot appends; Object Storage holds sealed
   chunks; Neon Realtime carries committed payloads to live readers.
 - Accepted turns are recorded with an idempotency key before acknowledgement.
@@ -79,8 +79,7 @@ workflow. This demo supports current-state recovery. Restoring an older database
 after expired objects have been collected requires matching object backups; branch
 cloning alone does not provide those backups.
 
-The library remains unpublished and is included as a packed development dependency.
-See [vendor/provenance.json](vendor/provenance.json) for source identities and checksums.
+The demo uses the published `@neon/durable-streams@0.0.1` package from npm.
 
 ## Development
 
